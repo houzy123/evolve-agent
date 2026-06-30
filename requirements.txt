@@ -1,0 +1,30 @@
+# 核心依赖
+aiohttp>=3.9.0
+openai>=1.0.0
+
+# 浏览器自动化
+playwright>=1.40.0
+
+# 桌面自动化（二、三阶段使用）
+pyautogui>=0.9.54
+uiautomation>=2.0.19
+
+# OCR（视觉感知）
+paddleocr>=2.7.0
+Pillow>=10.0.0
+
+# 配置管理
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# 向量检索（可选）
+# faiss-cpu>=1.7.4
+
+# 工具
+loguru>=0.7.0
+python-dotenv>=1.0.0
+
+# 开发依赖（可选）
+pytest>=7.4.0
+pytest-asyncio>=0.21.0
+black>=23.0.0
