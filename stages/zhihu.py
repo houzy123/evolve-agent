@@ -566,19 +566,65 @@ class ZhihuStage:
 
         print(f"[*] Task: {self._current_task}")
 
+        # 步骤 0: 关闭可能存在的弹窗/遮罩层
+        await self._close_modal_if_present()
+        await asyncio.sleep(1)
+
         # 步骤 1: 点击发布按钮
         print("  [Step 1/3] 点击发布按钮...")
-        publish_selectors = [
-            "button:has-text('发布')",
-            "[class*='PublishButton']",
-            "button[type='submit']",
-        ]
+
+        # 先尝试精确的定位方式（避免被其他"发布"文本干扰）
         publish_clicked = False
-        for sel in publish_selectors:
-            result = await self._click(sel, target_desc="publish button", timeout=5)
+
+        # 方式1: 通过右上角发布按钮的特定class定位
+        header_publish_selectors = [
+            "[class*='WriteIndex'] button[class*='PublishButton']",
+            "[class*='WriteIndex'] [class*='publish']",
+            "header [class*='Publish']",
+            "[class*='AppHeader'] [class*='publish']",
+        ]
+        for sel in header_publish_selectors:
+            result = await self._click(sel, target_desc="publish button (header)", timeout=3)
             if result.success:
                 publish_clicked = True
                 break
+
+        # 方式2: 通用选择器（可能被遮挡，等待后重试）
+        if not publish_clicked:
+            for sel in [
+                "button:has-text('发布')",
+                "[class*='PublishButton']",
+                "button[type='submit']",
+            ]:
+                result = await self._click(sel, target_desc="publish button", timeout=5)
+                if result.success:
+                    publish_clicked = True
+                    break
+
+        if not publish_clicked:
+            # 如果都被遮挡，尝试用 JavaScript 强制点击
+            try:
+                page = self.executor.page
+                await page.evaluate("""
+                    () => {
+                        // 关闭所有 Modal backdrop
+                        document.querySelectorAll('[class*="Modal-backdrop"], [class*="modal-backdrop"]').forEach(el => el.remove());
+                        // 找发布按钮并点击
+                        const btns = document.querySelectorAll('button');
+                        for (const btn of btns) {
+                            if (btn.textContent.includes('发布') && btn.textContent.length < 10) {
+                                btn.click();
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                """)
+                await asyncio.sleep(1)
+                publish_clicked = True
+            except Exception as e:
+                print(f"  [-] JS click also failed: {e}")
+
         if not publish_clicked:
             raise RuntimeError("找不到发布按钮")
         await asyncio.sleep(2)
@@ -1312,6 +1358,47 @@ class ZhihuStage:
         except Exception:
             return False
 
+    async def _close_modal_if_present(self) -> bool:
+        """关闭可能存在的弹窗/遮罩层。
+
+        知乎在图片上传、发布等操作后会弹出 Modal，
+        需要先关闭才能继续操作。
+
+        Returns:
+            是否检测并关闭了弹窗。
+        """
+        try:
+            page = self.executor.page
+            # 通过 JavaScript 关闭 Modal backdrop 和弹窗
+            modal_closed = await page.evaluate("""
+                () => {
+                    let count = 0;
+                    // 关闭 Modal backdrop
+                    document.querySelectorAll(
+                        '[class*="Modal-backdrop"], [class*="modal-backdrop"], 
+                        [class*="Modal-overlay"], [class*="modal-overlay"]'
+                    ).forEach(el => { el.click(); el.remove(); count++; });
+                    // 关闭确认弹窗（点击"确认"或"知道了"）
+                    const confirmTexts = ['确认', '知道了', '确定', '关闭', '取消'];
+                    for (const text of confirmTexts) {
+                        const btns = document.querySelectorAll('button, [role="button"]');
+                        for (const btn of btns) {
+                            if (btn.textContent.trim() === text && btn.offsetParent !== null) {
+                                btn.click();
+                                count++;
+                            }
+                        }
+                    }
+                    return count;
+                }
+            """)
+            if modal_closed > 0:
+                print(f"  [*] Closed {modal_closed} modal(s)")
+                return True
+            return False
+        except Exception:
+            return False
+
     async def _save_session(self, path: str) -> None:
         """保存浏览器 session。
 
@@ -1398,7 +1485,13 @@ class ZhihuStage:
             )
             if result.success:
                 await asyncio.sleep(3)  # 等待上传完成
-                print(f"  [+] Image inserted: {abs_path}")
+                print(f"  [+] Image uploaded: {abs_path}")
+
+                # 关闭可能的弹窗/确认框
+                await self._close_modal_if_present()
+                await asyncio.sleep(1)
+
+                print(f"  [+] Image inserted successfully")
                 return True
 
         print("  [-] Image upload failed")
