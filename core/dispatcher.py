@@ -24,10 +24,12 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from core.executor import BrowserExecutor, Context, DesktopExecutor, ExecutionResult
+from core.exception_handler import ExceptionHandler
 from core.llm import LLMClient
 from core.metrics import MetricsTracker
 from core.playbook import Playbook, PlaybookManager
 from core.task_analyzer import Step, TaskAnalyzer
+from core.verifier import Verifier, VerifyType
 from loguru import logger
 
 
@@ -69,6 +71,8 @@ class SmartDispatcher:
         metrics_tracker: Optional[MetricsTracker] = None,
         turbo_threshold: float = 0.85,
         checkpoint_threshold: float = 0.5,
+        enable_verification: bool = True,
+        enable_exception_handling: bool = True,
     ):
         self.executor = executor
         self.llm = llm_client
@@ -77,6 +81,12 @@ class SmartDispatcher:
         self.turbo_threshold = turbo_threshold
         self.checkpoint_threshold = checkpoint_threshold
         self.task_analyzer = TaskAnalyzer(llm_client)
+
+        # 新增：验证器和异常处理器
+        self.verifier = Verifier(executor) if enable_verification else None
+        self.exception_handler = ExceptionHandler(
+            llm_client, executor, self.verifier
+        ) if enable_exception_handling else None
 
     async def execute(self, task: str, stage: str = "zhihu", variables: Dict[str, str] = None) -> ExecutionResult:
         """执行任务的智能入口。
@@ -196,18 +206,43 @@ class SmartDispatcher:
 
             if result.success:
                 success_count += 1
+
+                # 关键步骤后验证（新增！）
+                checkpoint = step_dict.get("checkpoint")
+                if checkpoint and self.verifier:
+                    await self._run_checkpoint_verification(step_dict, i+1)
             else:
                 print(f"  [!] 步骤失败: {result.message}")
-                # Turbo模式：如果步骤有checkpoint，尝试恢复
+
+                # 1. 先尝试Playbook内置的恢复策略
                 checkpoint = step_dict.get("checkpoint")
                 if checkpoint:
-                    print(f"  [*] 尝试恢复策略...")
-                    recovery_result = await self._execute_recovery(checkpoint, variables)
-                    if recovery_result:
+                    recovery_actions = checkpoint.get("recovery", {}).get("actions", [])
+                    if recovery_actions:
+                        print(f"  [*] 尝试Playbook恢复策略...")
+                        recovered = await self._execute_recovery_actions(recovery_actions, variables)
+                        if recovered:
+                            print(f"  [+] Playbook恢复成功")
+                            success_count += 1
+                            continue
+
+                # 2. Playbook恢复失败 → 调用异常处理器（LLM深度思考）
+                if self.exception_handler:
+                    print(f"  [*] 调用异常处理器（LLM分析）...")
+                    recovery_result = await self.exception_handler.handle(
+                        step=step_dict,
+                        error=result.message,
+                        playbook=playbook,
+                        step_index=i,
+                    )
+                    if recovery_result.recovered:
+                        print(f"  [+] LLM恢复成功: {recovery_result.strategy}")
                         success_count += 1
                         continue
-                # 恢复失败，但整体不中断（记录失败）
-                print(f"  [-] 恢复也失败，继续下一步")
+                    else:
+                        print(f"  [-] LLM恢复也失败")
+                else:
+                    print(f"  [-] 恢复失败，继续下一步")
 
         # 更新Playbook统计
         success = success_count >= len(steps) * 0.8  # 80%步骤成功算整体成功
@@ -376,12 +411,69 @@ class SmartDispatcher:
             logger.warning(f"Checkpoint verification failed: {e}")
             return False
 
+    async def _run_checkpoint_verification(self, step_dict: Dict, step_num: int):
+        """运行检查点验证（轻量，零LLM调用）"""
+        checkpoint = step_dict.get("checkpoint", {})
+        verify_type_str = checkpoint.get("verify_type", "")
+        verify_value = checkpoint.get("verify_value", "")
+
+        if not verify_type_str or not verify_value:
+            return
+
+        # 映射verify_type字符串到VerifyType枚举
+        type_mapping = {
+            "url_contains": VerifyType.URL_CONTAINS,
+            "element_exists": VerifyType.ELEMENT_EXISTS,
+            "text_present": VerifyType.TEXT_PRESENT,
+            "modal_absent": VerifyType.MODAL_ABSENT,
+        }
+
+        vtype = type_mapping.get(verify_type_str)
+        if vtype is None:
+            return
+
+        print(f"      [验证] {verify_type_str}: '{verify_value[:50]}...' ")
+        result = await self.verifier.verify(vtype, verify_value)
+
+        if result.success:
+            print(f"      [✓] 验证通过")
+        else:
+            print(f"      [✗] 验证失败: {result.actual[:100]}")
+
+    async def _execute_recovery_actions(self, actions: List[Dict], variables: Dict) -> bool:
+        """执行恢复操作序列"""
+        if not actions:
+            return False
+
+        for action in actions:
+            selector = self._replace_vars(action.get("selector", ""), variables)
+            value = self._replace_vars(action.get("value", ""), variables)
+
+            step = Step(
+                action=action.get("action", "wait"),
+                target=action.get("target", "recovery"),
+                selector=selector,
+                value=value,
+                timeout=action.get("timeout", 5),
+            )
+
+            try:
+                result = await self.executor.execute(step, Context())
+                if not result.success:
+                    return False
+                await asyncio.sleep(0.5)
+            except Exception:
+                return False
+
+        return True
+
     async def _execute_recovery(self, checkpoint: Dict, variables: Dict) -> bool:
-        """执行恢复策略。"""
+        """执行恢复策略（兼容旧方法）"""
         recovery = checkpoint.get("recovery")
         if not recovery:
             return False
-        return await self._execute_recovery_actions(recovery, variables)
+        actions = recovery.get("actions", []) if isinstance(recovery, dict) else []
+        return await self._execute_recovery_actions(actions, variables)
 
     async def _execute_recovery_actions(self, recovery: Dict, variables: Dict) -> bool:
         """执行恢复动作序列。"""
