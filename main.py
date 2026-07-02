@@ -1,81 +1,94 @@
 #!/usr/bin/env python3
 """
-AI Desktop Agent - 入口脚本
+AI Desktop Agent - 统一框架入口
 
-使用方式:
-    # 设置环境变量
-    export AI_AGENT_LLM_API_KEY="sk-xxx"
-    export AI_AGENT_HEADLESS="false"
+一个框架完成三个阶段（知乎网页/WPS客户端/微信客户端），
+所有Stage通过统一的 ActionExecutor 执行操作。
 
-    # 运行一阶段任务（知乎）
+Usage::
+
+    # 一阶段：知乎
+    python main.py --stage zhihu --task "登录知乎"
     python main.py --stage zhihu --task "写一篇关于AI的文章并发布"
 
-    # 使用已有操作手册快速执行
-    python main.py --stage zhihu --task "写一篇文章" --use-playbook
+    # 二阶段：WPS
+    python main.py --stage wps --task "写一篇文章并导出PDF"
 
-    # 只生成配图
-    python main.py --generate-image "A futuristic AI robot" --output cover.png
-
-支持的任务（一阶段 - 知乎）:
-    - 登录: "登录知乎"
-    - 写文章: "写一篇关于{topic}的文章"
-    - 完整流程: "登录知乎，写一篇关于AI的文章并配图发布，然后搜索这篇文章并评论点赞收藏"
+    # 三阶段：微信
+    python main.py --stage wechat --task "搜索火眼审阅并关注发消息"
 """
-import asyncio
+
 import argparse
-import sys
+import asyncio
 import os
+import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from config.settings import load_config, Config
+from config.settings import load_config
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="AI Desktop Agent - AI桌面操控Agent",
+        description="AI Desktop Agent - 统一框架驱动桌面操控",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 示例:
-  %(prog)s --stage zhihu --task "写一篇关于Python的文章"
-  %(prog)s --stage zhihu --task "登录知乎并写文章发布" --headless
-  %(prog)s --generate-image "A futuristic city" --output city.png
+  # 一阶段：知乎
+  %(prog)s --stage zhihu --task "登录知乎"
+  %(prog)s --stage zhihu --task "写AI文章配图发布，搜索并评论点赞收藏"
+
+  # 二阶段：WPS
+  %(prog)s --stage wps --task "写一篇文章导出PDF" --title "AI发展" --content "..."
+
+  # 三阶段：微信
+  %(prog)s --stage wechat --task "搜索火眼审阅关注发消息"
+
+  # 其他
   %(prog)s --list-playbooks
-        """
+  %(prog)s --stage zhihu --task "登录知乎" --headless
+        """,
     )
 
-    parser.add_argument("--stage", choices=["zhihu", "wps", "wechat"],
-                       default="zhihu", help="选择阶段 (默认: zhihu)")
+    parser.add_argument(
+        "--stage",
+        choices=["zhihu", "wps", "wechat"],
+        default="zhihu",
+        help="选择阶段 (默认: zhihu)",
+    )
     parser.add_argument("--task", type=str, help="任务描述")
-    parser.add_argument("--headless", action="store_true",
-                       help="无头模式（不显示浏览器窗口）")
-    parser.add_argument("--use-playbook", action="store_true",
-                       help="优先使用已有操作手册")
+    parser.add_argument("--headless", action="store_true", help="无头模式")
+    parser.add_argument("--use-playbook", action="store_true", help="优先使用操作手册")
 
-    parser.add_argument("--article-title", type=str, help="文章标题")
-    parser.add_argument("--article-content", type=str, help="文章正文")
-    parser.add_argument("--article-topic", type=str, help="文章主题（用于自动生成）")
+    # 文章参数
+    parser.add_argument("--title", type=str, help="文章标题")
+    parser.add_argument("--content", type=str, help="文章正文")
+    parser.add_argument("--topic", type=str, help="文章主题（LLM自动生成）")
     parser.add_argument("--no-image", action="store_true", help="不生成配图")
 
-    parser.add_argument("--generate-image", type=str, help="生成配图（输入描述）")
-    parser.add_argument("--output", type=str, default="output.png", help="输出文件路径")
+    # 微信参数
+    parser.add_argument("--account", type=str, default="火眼审阅", help="公众号名称")
+    parser.add_argument("--message", type=str, default="你好，关注你们的公众号了！", help="私信内容")
 
-    parser.add_argument("--list-playbooks", action="store_true",
-                       help="列出所有操作手册")
+    # 操作手册
+    parser.add_argument("--list-playbooks", action="store_true", help="列出操作手册")
     parser.add_argument("--playbook-dir", type=str, help="操作手册目录")
 
+    # LLM配置
     parser.add_argument("--api-key", type=str, help="LLM API密钥")
-    parser.add_argument("--model", type=str, help="LLM模型名称")
+    parser.add_argument("--base-url", type=str, help="LLM Base URL")
+    parser.add_argument("--model", type=str, help="LLM模型")
 
     parser.add_argument("--slow-mo", type=int, help="操作延迟(ms)")
-    parser.add_argument("--verbose", "-v", action="store_true", help="详细输出")
+    parser.add_argument("-v", "--verbose", action="store_true", help="详细输出")
 
     return parser.parse_args()
 
 
-def setup_directories(config: Config):
-    dirs = [
+def setup_dirs(config):
+    """创建必要目录"""
+    for d in [
         config.output_dir,
         config.screenshot_dir,
         config.error_screenshot_dir,
@@ -83,186 +96,296 @@ def setup_directories(config: Config):
         os.path.join(config.playbook_dir, "zhihu"),
         os.path.join(config.playbook_dir, "wps"),
         os.path.join(config.playbook_dir, "wechat"),
-    ]
-    for d in dirs:
+    ]:
         Path(d).mkdir(parents=True, exist_ok=True)
 
 
-async def run_zhihu_task(config: Config, args: argparse.Namespace):
-    from core.agent import Agent
+async def run_zhihu(config, args):
+    """运行知乎Stage（一阶段）- 使用BrowserExecutor"""
+    from core.executor import BrowserExecutor
     from core.llm import LLMClient
-    from core.playbook import PlaybookManager
     from core.metrics import MetricsTracker
-    from utils.browser import BrowserManager
-    from utils.image import ImageGenerator
+    from core.playbook import PlaybookManager
     from stages.zhihu import ZhihuStage
+    from utils.image import ImageGenerator
 
-    print("=" * 50)
-    print("  AI Desktop Agent - 知乎Stage")
-    print("=" * 50)
-    print(f"Task: {args.task}")
-    print(f"Headless: {config.headless}")
-    print("-" * 50)
+    print("=" * 55)
+    print("  Stage 1/3: 知乎 (网页) - BrowserExecutor")
+    print("=" * 55)
+    print(f"  Task : {args.task}")
+    print(f"  Model: {config.llm_model}")
+    print("-" * 55)
 
-    # 初始化组件
+    # 初始化统一框架组件
+    metrics = MetricsTracker()
+    metrics.start_task(args.task, "zhihu")
+
+    playbook = PlaybookManager(config.playbook_dir)
     llm = LLMClient(config.llm_api_key, config.llm_base_url, config.llm_model)
-    playbook_mgr = PlaybookManager(config.playbook_dir)
-    browser = BrowserManager(
-        headless=config.headless,
-        slow_mo=config.slow_mo,
-        viewport=config.viewport,
-        user_data_dir=os.path.join(config.playbook_dir, "zhihu", "browser_data")
-    )
     image_gen = ImageGenerator(config.image_api_key, config.image_api_base)
 
-    # 创建知乎Stage（浏览器由 login() 自动启动）
-    zhihu = ZhihuStage(browser, image_gen, llm)
+    # 创建执行器（BrowserExecutor用于网页）
+    executor = BrowserExecutor(
+        headless=config.headless,
+        slow_mo=config.slow_mo or 100,
+        metrics_tracker=metrics,
+    )
+
+    # 启动执行器
+    await executor.setup()
+
+    # 创建Stage（注入执行器）
+    stage = ZhihuStage(
+        executor=executor,
+        llm_client=llm,
+        image_generator=image_gen,
+        playbook_manager=playbook,
+        metrics_tracker=metrics,
+    )
 
     try:
-        # 登录
-        print("[2/6] 登录知乎（请扫码或使用session）...")
-        logged_in = await zhihu.login(session_file=config.zhihu_session_file)
-        if not logged_in:
-            print("登录失败，退出")
-            return
-        print("  登录成功")
+        # ── 登录 ──
+        if "登录" in args.task:
+            print("\n[1/4] 登录知乎...")
+            success = await stage.login(session_file=config.zhihu_session_file)
+            if not success:
+                print("[-] 登录失败")
+                return
+            print("[+] 登录成功")
 
-        # 执行任务
+        # ── 写文章 ──
         if "写文章" in args.task or "发布" in args.task:
-            print("[3/6] 写文章...")
-            title = args.article_title or "AI发展现状与展望"
-            content = args.article_content or ""
-
-            if args.article_topic and not content:
-                print(f"  使用LLM生成文章主题: {args.article_topic}")
-
-            article = await zhihu.write_article(
+            print("\n[2/4] 写文章...")
+            title = args.title or "AI发展现状与展望"
+            content = args.content or ""
+            article = await stage.write_article(
                 title=title,
                 content=content,
-                generate_image=not args.no_image
+                generate_image=not args.no_image,
             )
-            print(f"  文章撰写完成: {article.title}")
+            print(f"[+] 文章完成: {article.title}")
 
-            if article.image_path:
-                print(f"  配图已生成: {article.image_path}")
+        # ── 发布 ──
+        if "发布" in args.task:
+            print("\n[3/4] 发布文章...")
+            url = await stage.publish_article()
+            print(f"[+] 发布成功: {url}")
 
-            if "发布" in args.task:
-                print("[4/6] 发布文章...")
-                url = await zhihu.publish_article(article)
-                print(f"  发布成功: {url}")
-            else:
-                url = ""
-
-        # 搜索和互动
+        # ── 搜索+互动 ──
         if "搜索" in args.task or "评论" in args.task or "点赞" in args.task:
-            print("[5/6] 搜索文章...")
-            search_keyword = args.article_title or title
-            article_url = await zhihu.search_article(search_keyword)
-            print(f"  找到文章: {article_url}")
+            print("\n[4/4] 搜索并互动...")
+            keyword = args.title or "AI发展"
+            article_url = await stage.search_article(keyword)
 
             if "评论" in args.task:
-                print("  发表评论...")
-                comment = "这篇文章写得很好，收获很大！"
-                await zhihu.comment_article(article_url, comment)
-                print("  评论成功")
-
-            actions = []
-            if "点赞" in args.task or "喜欢" in args.task:
-                await zhihu.like_article(article_url)
-                actions.append("点赞")
+                await stage.comment_article(article_url, "写得很好，学到了！")
+                print("[+] 评论成功")
+            if "点赞" in args.task:
+                await stage.like_article(article_url)
+                print("[+] 点赞成功")
             if "收藏" in args.task:
-                await zhihu.collect_article(article_url)
-                actions.append("收藏")
-            if "喜欢" in args.task:
-                await zhihu.thank_article(article_url)
-                actions.append("喜欢")
+                await stage.collect_article(article_url)
+                print("[+] 收藏成功")
 
-            if actions:
-                print(f"[6/6] 互动完成: {', '.join(actions)}")
-
-        print("-" * 50)
-        print("All tasks completed successfully!")
+        # 输出指标
+        metrics.finish_task(success=True)
+        m = metrics.current_metrics
+        print("\n" + "=" * 55)
+        print("  Metrics:")
+        print(f"    Duration : {m.duration_total:.1f}s")
+        print(f"    Steps    : {m.steps_success}/{m.steps_total}")
+        print(f"    Tokens   : {m.llm_tokens_input + m.llm_tokens_output}")
+        print(f"    Cost     : ¥{m.llm_cost_cny:.4f}")
+        print("=" * 55)
 
     except Exception as e:
-        print(f"Error: {e}")
-        await browser.take_screenshot(os.path.join(config.error_screenshot_dir, "error.png"))
-        raise
-
+        print(f"\n[-] Error: {e}")
+        metrics.finish_task(success=False)
     finally:
-        print("Closing browser...")
-        await asyncio.sleep(3)
-        await browser.stop()
+        await executor.teardown()
 
 
-async def run_generate_image(config: Config, args: argparse.Namespace):
-    from utils.image import ImageGenerator
+async def run_wps(config, args):
+    """运行WPS Stage（二阶段）- 使用DesktopExecutor"""
+    from core.executor import DesktopExecutor
+    from core.metrics import MetricsTracker
+    from core.playbook import PlaybookManager
+    from stages.wps import WPSStage
 
-    print(f"Generating image: {args.generate_image}")
-    gen = ImageGenerator(config.image_api_key, config.image_api_base)
-    path = await gen.generate_by_api(args.generate_image, args.output)
-    print(f"Image saved: {path}")
+    print("=" * 55)
+    print("  Stage 2/3: WPS (客户端) - DesktopExecutor")
+    print("=" * 55)
+    print(f"  Task: {args.task}")
+    print("-" * 55)
+
+    metrics = MetricsTracker()
+    metrics.start_task(args.task, "wps")
+    playbook = PlaybookManager(config.playbook_dir)
+
+    # 创建执行器（DesktopExecutor用于桌面客户端）
+    executor = DesktopExecutor(metrics_tracker=metrics)
+    await executor.setup()
+
+    stage = WPSStage(
+        executor=executor,
+        playbook_manager=playbook,
+        metrics_tracker=metrics,
+    )
+
+    try:
+        title = args.title or "AI发展现状与展望"
+        content = args.content or (
+            "人工智能（AI）是计算机科学的一个分支，"
+            "致力于创造能够模拟人类智能的系统。"
+        )
+
+        if "写" in args.task:
+            doc = await stage.write_document(title, content)
+            print(f"[+] 文章完成: {doc.title}")
+
+        if "格式" in args.task or "样式" in args.task:
+            await stage.set_formatting()
+            print("[+] 格式设置完成")
+
+        if "保存" in args.task:
+            path = await stage.save_document(title=title)
+            print(f"[+] 已保存: {path}")
+
+        if "PDF" in args.task or "pdf" in args.task or "导出" in args.task:
+            pdf_path = await stage.export_pdf(title=title)
+            print(f"[+] PDF导出: {pdf_path}")
+
+        if "full" in args.task.lower() or "完整" in args.task:
+            result = await stage.full_task(title=title, content=content)
+            print(f"[+] 完整任务完成: {result}")
+
+        metrics.finish_task(success=True)
+
+    except Exception as e:
+        print(f"\n[-] Error: {e}")
+        metrics.finish_task(success=False)
+    finally:
+        await executor.teardown()
 
 
-async def list_playbooks(config: Config):
-    playbook_dir = Path(config.playbook_dir)
-    if not playbook_dir.exists():
-        print("No playbooks found")
-        return
+async def run_wechat(config, args):
+    """运行微信Stage（三阶段）- 使用DesktopExecutor"""
+    from core.executor import DesktopExecutor
+    from core.metrics import MetricsTracker
+    from core.playbook import PlaybookManager
+    from stages.wechat import WeChatStage
 
-    print("Playbooks:")
-    for stage_dir in playbook_dir.iterdir():
-        if stage_dir.is_dir() and not stage_dir.name.startswith("."):
-            files = list(stage_dir.glob("*.json"))
-            print(f"  [{stage_dir.name}] {len(files)} playbooks")
-            for f in files:
-                print(f"    - {f.stem}")
+    print("=" * 55)
+    print("  Stage 3/3: 微信 (客户端) - DesktopExecutor")
+    print("=" * 55)
+    print(f"  Task   : {args.task}")
+    print(f"  Account: {args.account}")
+    print("-" * 55)
+
+    metrics = MetricsTracker()
+    metrics.start_task(args.task, "wechat")
+    playbook = PlaybookManager(config.playbook_dir)
+
+    # DesktopExecutor用于桌面客户端
+    executor = DesktopExecutor(metrics_tracker=metrics)
+    await executor.setup()
+
+    stage = WeChatStage(
+        executor=executor,
+        playbook_manager=playbook,
+        metrics_tracker=metrics,
+    )
+
+    try:
+        account = args.account or "火眼审阅"
+        message = args.message or "你好，关注你们的公众号了！"
+
+        if "搜索" in args.task or "关注" in args.task or "发" in args.task:
+            await stage.search_official_account(account, "服务号")
+            print(f"[+] 搜索完成: {account}")
+
+        if "关注" in args.task:
+            await stage.click_service_account(account)
+            await stage.follow_account()
+            print("[+] 关注成功")
+
+        if "发" in args.task or "消息" in args.task or "私信" in args.task:
+            await stage.send_message(message)
+            print("[+] 消息已发送")
+
+        if "full" in args.task.lower() or "完整" in args.task:
+            result = await stage.full_task(account, message)
+            print(f"[+] 完整任务完成: {result}")
+
+        metrics.finish_task(success=True)
+
+    except Exception as e:
+        print(f"\n[-] Error: {e}")
+        metrics.finish_task(success=False)
+    finally:
+        await executor.teardown()
+
+
+async def list_playbooks(config):
+    """列出所有操作手册"""
+    from core.playbook import PlaybookManager
+
+    pb = PlaybookManager(config.playbook_dir)
+    print("\n操作手册 (Playbooks):")
+    print("-" * 40)
+    for stage in ["zhihu", "wps", "wechat"]:
+        playbooks = pb.list_by_stage(stage)
+        print(f"\n  [{stage.upper()}] {len(playbooks)} 个:")
+        for p in playbooks:
+            print(f"    - {p.task} (成功率: {p.success_rate:.0%}, 执行{p.execution_count}次)")
+    print()
 
 
 async def main():
     args = parse_args()
 
+    # 加载配置
     config = load_config(
-        llm_api_key=args.api_key or os.getenv("AI_AGENT_LLM_API_KEY", ""),
-        llm_model=args.model or os.getenv("AI_AGENT_LLM_MODEL", "deepseek-chat"),
+        llm_api_key=args.api_key,
+        llm_base_url=args.base_url,
+        llm_model=args.model,
         headless=args.headless,
         playbook_dir=args.playbook_dir,
         slow_mo=args.slow_mo,
     )
+    setup_dirs(config)
 
-    setup_directories(config)
-
+    # 路由
     if args.list_playbooks:
         await list_playbooks(config)
         return
 
-    if args.generate_image:
-        await run_generate_image(config, args)
+    if not args.task:
+        print("AI Desktop Agent - 统一框架")
+        print("请使用 --task 指定任务，或 --help 查看帮助\n")
+        print("阶段:")
+        print("  一阶段(zhihu): 登录/写文章/配图/发布/搜索/评论/点赞/收藏")
+        print("  二阶段(wps)  : 打开/新建/写/格式/保存/导出PDF")
+        print("  三阶段(wechat): 打开/搜索公众号/关注/发私信")
         return
 
-    if args.task:
-        if args.stage == "zhihu":
-            await run_zhihu_task(config, args)
-        elif args.stage == "wps":
-            print("WPS Stage is under development...")
-        elif args.stage == "wechat":
-            print("WeChat Stage is under development...")
-        return
-
-    print("AI Desktop Agent")
-    print("Use --task to specify a task, or --help for usage information")
-    print("")
-    print("Examples:")
-    print('  python main.py --stage zhihu --task "写一篇关于AI的文章并发布"')
-    print('  python main.py --stage zhihu --task "登录知乎"')
-    print('  python main.py --stage zhihu --task "搜索文章并评论点赞"')
+    if args.stage == "zhihu":
+        await run_zhihu(config, args)
+    elif args.stage == "wps":
+        await run_wps(config, args)
+    elif args.stage == "wechat":
+        await run_wechat(config, args)
 
 
 if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\nUser interrupted")
+        print("\n用户中断")
         sys.exit(0)
     except Exception as e:
-        print(f"\nError: {e}")
+        print(f"\n错误: {e}")
+        import traceback
+
+        traceback.print_exc()
         sys.exit(1)
