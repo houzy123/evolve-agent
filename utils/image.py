@@ -29,14 +29,16 @@ class ImageGenerator:
         api_base: API基础地址
     """
 
-    def __init__(self, api_key: str = None, api_base: str = None):
+    def __init__(self, api_key: str = None, api_base: str = None, llm_client=None):
         """
         Args:
-            api_key: 文生图API密钥（如智谱AI、通义万相）
+            api_key: 文生图API密钥（如智谱AI、通义万相），可选
             api_base: API地址
+            llm_client: LLM客户端（用于生成HTML/CSS封面），可选
         """
         self.api_key = api_key
         self.api_base = api_base or "https://open.bigmodel.cn/api/paas/v4"
+        self.llm = llm_client  # 用于LLM生成HTML封面
 
     # ═══════════════════════════════════════════
     # 方式1: API调用生成
@@ -265,7 +267,10 @@ class ImageGenerator:
     ) -> str:
         """生成文章封面图 - 根据标题自动生成配图
 
-        优先使用API生成，如果未配置API则使用HTML/CSS生成美观封面。
+        三种方式（按优先级）：
+        1. 有LLM客户端：用Kimi生成精美的HTML/CSS封面 ← 推荐，免费
+        2. 有文生图API Key：调用智谱CogView等API
+        3. 无配置：使用默认HTML/CSS模板生成
 
         Args:
             title: 文章标题
@@ -275,20 +280,106 @@ class ImageGenerator:
         Returns:
             图片文件路径
         """
-        # 如果配置了API，优先使用
+        # 方式1：有LLM时，用LLM生成精美HTML封面（推荐）
+        if self.llm:
+            try:
+                print(f"  [*] LLM 生成精美封面: '{title[:30]}...'")
+                return await self._generate_cover_by_llm(title, subtitle, output_path)
+            except Exception as e:
+                print(f"  [*] LLM cover failed: {e}, falling back to template HTML")
+
+        # 方式2：有文生图API Key时，调用API
         if self.api_key:
             try:
-                # 将中文标题翻译/转换为英文prompt
                 prompt = self._title_to_prompt(title)
                 return await self.generate_by_api(prompt, output_path)
             except Exception as e:
-                print(f"[*] API image generation failed: {e}, falling back to HTML")
+                print(f"  [*] API image generation failed: {e}, falling back to HTML")
 
-        # 降级使用HTML/CSS生成
+        # 方式3：默认HTML/CSS模板
         html_content = self._build_cover_html(title, subtitle)
         return self.generate_by_html(
             html_content, output_path, width=1200, height=630
         )
+
+    async def _generate_cover_by_llm(
+        self, title: str, subtitle: str = "", output_path: str = "cover.png"
+    ) -> str:
+        """用LLM生成精美的HTML/CSS封面
+
+        让Kimi根据文章标题生成创意HTML/CSS代码，
+        然后用Playwright截图成图片。完全免费，无需额外API Key。
+
+        Args:
+            title: 文章标题
+            subtitle: 副标题
+            output_path: 输出图片路径
+
+        Returns:
+            图片文件路径
+        """
+        if not self.llm:
+            raise RuntimeError("LLM client not configured")
+
+        # 构建prompt让LLM生成HTML封面代码
+        prompt = f"""请为文章"{title}"生成一个精美的HTML封面代码。
+
+要求：
+1. 使用现代、美观的设计风格
+2. 包含渐变背景、装饰元素
+3. 标题排版醒目，适合作为文章封面
+4. 使用中文网页安全字体
+5. 画布尺寸 1200x630 像素
+6. 只输出纯HTML代码（包含<style>），不要输出任何解释文字
+7. 不要引用外部资源（字体用系统默认）
+8. 颜色搭配要和谐，有设计感
+
+格式要求：
+- 输出以 <!DOCTYPE html> 开头
+- 以 </html> 结尾
+- 中间不要有任何其他文字
+"""
+        # 调用LLM
+        response = await self.llm.chat(prompt)
+        if hasattr(response, "content"):
+            html_content = response.content
+        elif hasattr(response, "get"):
+            html_content = response.get("content", "")
+        else:
+            html_content = str(response)
+
+        # 提取HTML代码（去掉可能的markdown代码块标记）
+        html_content = html_content.strip()
+        if html_content.startswith("```html"):
+            html_content = html_content[7:]
+        if html_content.startswith("```"):
+            html_content = html_content[3:]
+        if html_content.endswith("```"):
+            html_content = html_content[:-3]
+        html_content = html_content.strip()
+
+        # 确保是完整HTML
+        if not html_content.startswith("<"):
+            raise RuntimeError("LLM did not return valid HTML")
+
+        # 用Playwright截图
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        from playwright.async_api import async_playwright
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            page = await browser.new_page(
+                viewport={"width": 1200, "height": 630}
+            )
+            await page.set_content(html_content, wait_until="networkidle")
+            await asyncio.sleep(1)  # 等待渲染
+            await page.screenshot(path=str(output_path))
+            await browser.close()
+
+        print(f"  [+] LLM封面生成完成: {output_path}")
+        return str(output_path)
 
     def _build_cover_html(self, title: str, subtitle: str = "") -> str:
         """构建封面HTML

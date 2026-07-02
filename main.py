@@ -123,7 +123,11 @@ async def run_zhihu(config, args):
 
     playbook = PlaybookManager(config.playbook_dir)
     llm = LLMClient(config.llm_api_key, config.llm_base_url, config.llm_model)
-    image_gen = ImageGenerator(config.image_api_key, config.image_api_base)
+    image_gen = ImageGenerator(
+        api_key=config.image_api_key,
+        api_base=config.image_api_base,
+        llm_client=llm,  # 传入LLM客户端用于生成精美HTML封面
+    )
 
     # 创建执行器（BrowserExecutor用于网页）
     # 如果存在 session 文件，自动传入以恢复登录状态
