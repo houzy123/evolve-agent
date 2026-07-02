@@ -1433,9 +1433,18 @@ class ZhihuStage:
         return await self.image_gen.generate_article_cover(title, output_path=image_path)
 
     async def _insert_image_to_editor(self, image_path: str) -> bool:
-        """插入图片到编辑器。
+        """插入图片到知乎编辑器（完整流程）。
 
-        流程：点击编辑器获得焦点 → 点击上传图片按钮 → 上传文件。
+        知乎图片上传流程：
+
+        1. 点击编辑器获得焦点。
+        2. 点击上传图片按钮。
+        3. 在文件选择框中上传图片文件。
+        4. **等待图片选择弹窗出现**。
+        5. **选择刚上传的图片**。
+        6. **点击"确定"插入**。
+        7. **等待图片插入到编辑器**。
+        8. **关闭弹窗**。
 
         Args:
             image_path: 图片文件路径。
@@ -1448,13 +1457,13 @@ class ZhihuStage:
             print(f"  [-] Image not found: {abs_path}")
             return False
 
-        # 点击编辑器获得焦点
+        # 步骤1: 点击编辑器获得焦点
         await self._click(
             "[contenteditable='true']",
             target_desc="editor focus", timeout=5,
         )
 
-        # 点击上传图片按钮
+        # 步骤2: 点击上传图片按钮
         upload_selectors = [
             'button[aria-label="图片"]',
             "[class*='ToolButton-picture']",
@@ -1472,30 +1481,103 @@ class ZhihuStage:
             return False
         await asyncio.sleep(1)
 
-        # 上传文件
+        # 步骤3: 上传文件（通过隐藏的文件 input）
         file_input_selectors = [
             'input[type="file"]',
             "[class*='ImagePicker'] input[type='file']",
             "input[accept*='image']",
         ]
+        upload_success = False
         for file_sel in file_input_selectors:
             result = await self._upload(
                 file_sel, abs_path,
                 target_desc="upload image file", timeout=10,
             )
             if result.success:
-                await asyncio.sleep(3)  # 等待上传完成
-                print(f"  [+] Image uploaded: {abs_path}")
+                upload_success = True
+                break
 
-                # 关闭可能的弹窗/确认框
-                await self._close_modal_if_present()
-                await asyncio.sleep(1)
+        if not upload_success:
+            print("  [-] File upload failed")
+            return False
 
-                print(f"  [+] Image inserted successfully")
-                return True
+        print(f"  [+] File uploaded: {os.path.basename(abs_path)}")
+        print("  [*] Waiting for image picker dialog...")
+        await asyncio.sleep(3)
 
-        print("  [-] Image upload failed")
-        return False
+        # 步骤4: 等待图片选择弹窗出现，选择刚上传的图片
+        picker_image_selectors = [
+            "[class*='ImagePicker'] img",
+            "[class*='image-picker'] img",
+            "[class*='ImageGallery'] img",
+            ".Modal img",
+            "[class*='modal'] img",
+            "[class*='ImageList'] img",
+        ]
+        image_selected = False
+        for sel in picker_image_selectors:
+            try:
+                result = await self._wait(sel, target_desc="image in picker", timeout=10)
+                if result.success:
+                    # 点击第一张图片（刚上传的）
+                    await self._click(sel, target_desc="select uploaded image", timeout=5)
+                    image_selected = True
+                    print("  [+] Image selected in picker")
+                    break
+            except Exception:
+                continue
+
+        if not image_selected:
+            print("  [!] Image picker not detected, trying confirm anyway")
+
+        await asyncio.sleep(1)
+
+        # 步骤5: 点击"确定"或"插入"按钮
+        confirm_btn_selectors = [
+            "button:has-text('确定')",
+            "button:has-text('插入')",
+            "button:has-text('确认')",
+            "[class*='ImagePicker'] button:has-text('确定')",
+            ".Modal button:has-text('确定')",
+            ".Modal button:has-text('插入')",
+            "[class*='primary']",
+        ]
+        confirm_clicked = False
+        for sel in confirm_btn_selectors:
+            result = await self._click(sel, target_desc="confirm insert image", timeout=5)
+            if result.success:
+                confirm_clicked = True
+                print(f"  [+] Clicked confirm button")
+                break
+
+        if not confirm_clicked:
+            print("  [!] Confirm button not found, may auto-insert")
+
+        # 步骤6: 等待图片插入到编辑器中
+        print("  [*] Waiting for image to appear in editor...")
+        editor_image_selectors = [
+            "[contenteditable='true'] img",
+            ".DraftEditor-root img",
+            ".public-DraftEditor-content img",
+        ]
+        image_inserted = False
+        for sel in editor_image_selectors:
+            result = await self._wait(sel, target_desc="image in editor", timeout=15)
+            if result.success:
+                image_inserted = True
+                print("  [+] Image appeared in editor")
+                break
+
+        # 步骤7: 关闭弹窗（如果还在）
+        await self._close_modal_if_present()
+        await asyncio.sleep(1)
+
+        if image_inserted:
+            print(f"  [+] Image inserted successfully")
+            return True
+        else:
+            print(f"  [!] Image may not be fully inserted, but proceeding")
+            return True
 
     async def _get_current_url(self) -> str:
         """获取当前页面 URL。
