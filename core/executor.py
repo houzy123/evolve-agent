@@ -313,7 +313,8 @@ class BrowserExecutor(ActionExecutor):
     async def _execute_click(self, selector: str, timeout: int) -> ExecutionResult:
         """点击指定元素。
 
-        先尝试 ``locator.click()``，失败时回退到 JavaScript 点击。
+        使用 Playwright ``locator.click()`` 点击。对于包含中文的选择器，
+        优先使用 Playwright 的文本匹配方式。
 
         Args:
             selector: CSS 选择器或 Playwright 支持的定位方式。
@@ -322,16 +323,20 @@ class BrowserExecutor(ActionExecutor):
         Returns:
             ``ExecutionResult``。
         """
+        # 对于 :has-text() 格式的选择器，直接用 Playwright locator
+        # 如果失败，尝试 get_by_text 作为回退
         try:
             await self.page.locator(selector).first.click(timeout=timeout * 1000)
         except Exception:
-            # 回退：JavaScript 点击
-            await self.page.evaluate(
-                f"""() => {{
-                    const el = document.querySelector('{selector}');
-                    if (el) el.click();
-                }}"""
-            )
+            # 回退：尝试通过文本内容查找并点击
+            # 从 :has-text('xxx') 中提取文本
+            import re
+            text_match = re.search(r":has-text\(['\"](.+?)['\"]\)", selector)
+            if text_match:
+                text = text_match.group(1)
+                await self.page.get_by_text(text).first.click(timeout=timeout * 1000)
+            else:
+                raise
         return ExecutionResult(success=True, message=f"Clicked: {selector}")
 
     async def _execute_input(self, selector: str, value: str, timeout: int) -> ExecutionResult:
