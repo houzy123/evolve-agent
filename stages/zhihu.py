@@ -387,6 +387,25 @@ class ZhihuStage:
 
         print(f"[*] Task: {self._current_task}")
 
+        # ━━ Session 恢复检查 ━━
+        session_path = Path(session_file)
+        if session_path.exists():
+            print(f"  [*] Found session file: {session_path}")
+            # 先导航到首页检测登录状态（不是登录页）
+            result = await self._navigate(self.BASE_URL, timeout=15)
+            if result.success:
+                await asyncio.sleep(2)
+                login_check = await self._is_logged_in()
+                if login_check:
+                    print("  [+] Session restored, already logged in")
+                    await self._record_playbook("zhihu", self._current_task, self._current_steps, True)
+                    return True
+                else:
+                    print("  [*] Session expired, need login")
+            # 未登录，继续下面的登录流程
+        else:
+            print(f"  [*] No session file, will login")
+
         # 步骤 1: 导航到登录页
         print("  [Step 1/4] 打开登录页面...")
         result = await self._navigate(self.LOGIN_URL, timeout=20)
@@ -1079,6 +1098,27 @@ class ZhihuStage:
         print(f"  [-] {task_name} failed: button not found")
         return False
 
+    async def _is_logged_in(self) -> bool:
+        """检测当前是否已登录知乎。
+
+        通过检测页面上的头像元素判断登录状态。
+        只做一次检测，不循环等待。
+
+        Returns:
+            是否已登录。
+        """
+        check_selectors = [
+            "img[alt*='头像']",
+            ".AppHeader-profile img",
+            "[class*='Avatar']",
+            "text=创作中心",
+        ]
+        for sel in check_selectors:
+            result = await self._wait(sel, timeout=2)
+            if result.success:
+                return True
+        return False
+
     async def _wait_for_login(self, timeout: int = 120) -> bool:
         """等待用户扫码登录（循环检测）。
 
@@ -1091,17 +1131,9 @@ class ZhihuStage:
             是否在超时前检测到登录成功。
         """
         start = time.perf_counter()
-        check_selectors = [
-            "img[alt*='头像']",
-            ".AppHeader-profile img",
-            "[class*='Avatar']",
-            "text=创作中心",
-        ]
         while time.perf_counter() - start < timeout:
-            for sel in check_selectors:
-                result = await self._wait(sel, timeout=2)
-                if result.success:
-                    return True
+            if await self._is_logged_in():
+                return True
             await asyncio.sleep(2)
         return False
 

@@ -125,9 +125,11 @@ async def run_zhihu(config, args):
     image_gen = ImageGenerator(config.image_api_key, config.image_api_base)
 
     # 创建执行器（BrowserExecutor用于网页）
+    # 如果存在 session 文件，自动传入以恢复登录状态
     executor = BrowserExecutor(
         headless=config.headless,
         slow_mo=config.slow_mo or 100,
+        storage_state=config.zhihu_session_file,
         metrics_tracker=metrics,
     )
 

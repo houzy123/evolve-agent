@@ -158,11 +158,13 @@ class BrowserExecutor(ActionExecutor):
         self,
         headless: bool = False,
         slow_mo: int = 100,
+        storage_state: str = "",
         metrics_tracker: Optional[MetricsTracker] = None,
     ) -> None:
         super().__init__(metrics_tracker)
         self.headless = headless
         self.slow_mo = slow_mo
+        self.storage_state = storage_state
         self.playwright: Any = None
         self.browser: Any = None
         self.page: Any = None
@@ -171,7 +173,11 @@ class BrowserExecutor(ActionExecutor):
         """启动浏览器。
 
         异步导入 Playwright 并启动 Chromium 浏览器实例。
-        如果环境中没有安装 Playwright，会抛出 ``ImportError``。
+        如果提供了 ``storage_state`` 路径，会在创建 context 时
+        自动恢复之前的登录状态（cookies / localStorage）。
+
+        Raises:
+            ImportError: 当环境中没有安装 Playwright 时。
         """
         try:
             from playwright.async_api import async_playwright
@@ -182,19 +188,31 @@ class BrowserExecutor(ActionExecutor):
             ) from exc
 
         logger.info(f"Starting browser: headless={self.headless}, slow_mo={self.slow_mo}ms")
+
+        # 检查是否需要加载 storage_state
+        import os
+        ss_path = self.storage_state if (self.storage_state and os.path.exists(self.storage_state)) else None
+        if ss_path:
+            logger.info(f"Loading storage_state from: {ss_path}")
+
         self.playwright = await async_playwright().start()
         self.browser = await self.playwright.chromium.launch(
             headless=self.headless,
             slow_mo=self.slow_mo,
         )
-        context = await self.browser.new_context(
-            viewport={"width": 1280, "height": 800},
-            user_agent=(
+
+        context_options = {
+            "viewport": {"width": 1280, "height": 800},
+            "user_agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) "
                 "Chrome/120.0.0.0 Safari/537.36"
             ),
-        )
+        }
+        if ss_path:
+            context_options["storage_state"] = ss_path
+
+        context = await self.browser.new_context(**context_options)
         self.page = await context.new_page()
         logger.info("Browser started successfully")
 
