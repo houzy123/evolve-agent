@@ -176,7 +176,7 @@ class ZhihuStage:
         """登录知乎
 
         策略:
-        1. 如果存在session文件，尝试恢复会话
+        1. 如果存在session文件，启动浏览器时自动加载
         2. 否则打开登录页面，等待用户扫码登录
         3. 登录成功后保存session
 
@@ -188,29 +188,29 @@ class ZhihuStage:
         Returns:
             是否登录成功
         """
-        await self._ensure_browser()
-        zhihu = self._get_zhihu_browser()
         session_path = Path(session_file)
+        zhihu = self._get_zhihu_browser()
 
-        # 步骤1: 尝试恢复已有session
+        # 步骤1: 启动浏览器（如有session文件则自动加载）
+        if self.browser.page is None:
+            storage_state = str(session_path) if session_path.exists() else None
+            if storage_state:
+                print(f"[*] Found session file: {session_path}")
+            await self.browser.start(storage_state=storage_state)
+            self._page = self.browser.page
+            zhihu._page = self._page
+
+        # 如果加载了session，先检查是否还有效
         if session_path.exists():
-            print(f"[*] Found session file: {session_path}")
-            try:
-                await self.browser.load_session(str(session_path))
-                self._page = self.browser.page
-                zhihu._page = self._page
+            await zhihu.navigate_to_zhihu()
+            await asyncio.sleep(2)
 
-                await zhihu.navigate_to_zhihu()
-                await asyncio.sleep(2)
-
-                if await zhihu.is_logged_in():
-                    user = await zhihu.get_current_user()
-                    print(f"[+] Session restored. User: {user or 'unknown'}")
-                    return True
-                else:
-                    print("[*] Session expired, need re-login")
-            except Exception as e:
-                print(f"[-] Failed to load session: {e}")
+            if await zhihu.is_logged_in():
+                user = await zhihu.get_current_user()
+                print(f"[+] Session restored. User: {user or 'unknown'}")
+                return True
+            else:
+                print("[*] Session expired, need re-login")
 
         # 步骤2: 打开登录页面
         print("[*] Opening login page...")

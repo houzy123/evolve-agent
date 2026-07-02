@@ -291,12 +291,18 @@ class PlaybookManager:
             if not stage_dir.is_dir():
                 continue
             for file_path in stage_dir.glob("*.json"):
+                # 跳过 session.json 等非 Playbook 文件
+                if file_path.name in ("session.json",):
+                    continue
                 try:
                     with open(file_path, "r", encoding="utf-8") as fh:
                         data = json.load(fh)
+                    # 验证是否为 Playbook 格式（必须包含 id 和 stage 字段）
+                    if not isinstance(data, dict) or "id" not in data or "stage" not in data:
+                        continue
                     pb = Playbook.from_dict(data)
                     self._cache[pb.id] = pb
-                except (json.JSONDecodeError, TypeError, KeyError) as exc:
+                except (json.JSONDecodeError, TypeError, KeyError, ValueError) as exc:
                     logger.warning(f"Failed to load playbook from {file_path}: {exc}")
         logger.info(f"Loaded {len(self._cache)} playbooks into cache")
 

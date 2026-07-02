@@ -115,11 +115,7 @@ async def run_zhihu_task(config: Config, args: argparse.Namespace):
     )
     image_gen = ImageGenerator(config.image_api_key, config.image_api_base)
 
-    # 启动浏览器
-    print("[1/6] 启动浏览器...")
-    page = await browser.start()
-
-    # 创建知乎Stage
+    # 创建知乎Stage（浏览器由 login() 自动启动）
     zhihu = ZhihuStage(browser, image_gen, llm)
 
     try:

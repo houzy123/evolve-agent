@@ -67,9 +67,9 @@ class Config(BaseSettings):
 
 
 def load_config(**overrides) -> Config:
-    """加载配置，支持代码中覆盖"""
+    """加载配置，支持代码中覆盖（None值不覆盖默认值）"""
     config = Config()
     for key, value in overrides.items():
-        if hasattr(config, key):
+        if value is not None and hasattr(config, key):
             setattr(config, key, value)
     return config

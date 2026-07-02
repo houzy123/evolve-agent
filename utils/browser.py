@@ -48,11 +48,15 @@ class BrowserManager:
         self._context: Optional[BrowserContext] = None
         self._page: Optional[Page] = None
 
-    async def start(self) -> Page:
+    async def start(self, storage_state: str = None) -> Page:
         """启动浏览器并返回主page对象
 
         如果指定了user_data_dir，则使用持久化上下文。
         否则使用非持久化上下文。
+
+        Args:
+            storage_state: Playwright storage_state JSON 文件路径，
+                          用于恢复之前的登录状态（Cookie/LocalStorage）。
         """
         self._playwright = await async_playwright().start()
 
@@ -61,20 +65,24 @@ class BrowserManager:
             "slow_mo": self.slow_mo,
         }
 
+        context_options = {
+            "viewport": self.viewport,
+        }
+        if storage_state and Path(storage_state).exists():
+            context_options["storage_state"] = storage_state
+
         if self.user_data_dir:
             # 使用持久化上下文（保留Cookie/LocalStorage）
             self._context = await self._playwright.chromium.launch_persistent_context(
                 user_data_dir=self.user_data_dir,
-                viewport=self.viewport,
                 **launch_options,
+                **context_options,
             )
             self._browser = self._context.browser
             self._page = self._context.pages[0] if self._context.pages else await self._context.new_page()
         else:
             self._browser = await self._playwright.chromium.launch(**launch_options)
-            self._context = await self._browser.new_context(
-                viewport=self.viewport,
-            )
+            self._context = await self._browser.new_context(**context_options)
             self._page = await self._context.new_page()
 
         # 设置默认超时
