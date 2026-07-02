@@ -110,7 +110,7 @@ class LLMClient:
 
     async def chat(
         self,
-        messages: List[Dict[str, str]],
+        messages,
         temperature: float = 0.7,
         timeout: int = 60,
         **extra_params: Any,
@@ -120,6 +120,7 @@ class LLMClient:
         Args:
             messages: OpenAI 格式的消息列表，例如
                 ``[{"role": "system", "content": "..."}, {"role": "user", "content": "..."}]``。
+                也支持直接传入字符串，会自动包装为 ``[{"role": "user", "content": ...}]``。
             temperature: 采样温度，范围 0~2，默认 0.7。
             timeout: 单次请求超时（秒），默认 60。
             **extra_params: 透传给 API 的额外参数，如 ``max_tokens``、``top_p`` 等。
@@ -132,6 +133,10 @@ class LLMClient:
             aiohttp.ClientError: 当网络或 HTTP 异常时抛出。
             ValueError: 当 API 返回非预期格式时抛出。
         """
+        # 兼容字符串输入，自动包装为消息列表
+        if isinstance(messages, str):
+            messages = [{"role": "user", "content": messages}]
+
         session = await self._get_session()
         payload: Dict[str, Any] = {
             "model": self.model,
