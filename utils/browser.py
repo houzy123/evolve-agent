@@ -51,8 +51,8 @@ class BrowserManager:
     async def start(self, storage_state: str = None) -> Page:
         """启动浏览器并返回主page对象
 
-        如果指定了user_data_dir，则使用持久化上下文。
-        否则使用非持久化上下文。
+        统一使用 browser.new_context() 方式启动，
+        支持通过 storage_state 参数恢复登录状态。
 
         Args:
             storage_state: Playwright storage_state JSON 文件路径，
@@ -71,19 +71,9 @@ class BrowserManager:
         if storage_state and Path(storage_state).exists():
             context_options["storage_state"] = storage_state
 
-        if self.user_data_dir:
-            # 使用持久化上下文（保留Cookie/LocalStorage）
-            self._context = await self._playwright.chromium.launch_persistent_context(
-                user_data_dir=self.user_data_dir,
-                **launch_options,
-                **context_options,
-            )
-            self._browser = self._context.browser
-            self._page = self._context.pages[0] if self._context.pages else await self._context.new_page()
-        else:
-            self._browser = await self._playwright.chromium.launch(**launch_options)
-            self._context = await self._browser.new_context(**context_options)
-            self._page = await self._context.new_page()
+        self._browser = await self._playwright.chromium.launch(**launch_options)
+        self._context = await self._browser.new_context(**context_options)
+        self._page = await self._context.new_page()
 
         # 设置默认超时
         self._page.set_default_timeout(30000)
