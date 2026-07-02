@@ -1495,6 +1495,14 @@ class ZhihuStage:
             else:
                 text = str(response)
 
+            # 记录 LLM Token 消耗到 Metrics
+            if self.metrics and hasattr(response, "usage") and hasattr(response, "cost"):
+                self.metrics.record_llm_usage(
+                    response.usage.get("prompt_tokens", 0),
+                    response.usage.get("completion_tokens", 0),
+                    response.cost,
+                )
+
             # 解析标题和正文
             title = ""
             content_lines: List[str] = []

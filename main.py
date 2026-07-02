@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from config.settings import load_config
+from core.llm import LLMResponse
 
 
 def parse_args() -> argparse.Namespace:
