@@ -188,19 +188,18 @@ async def run_zhihu(config, args):
                 print("[+] 收藏成功")
 
         # 输出指标
-        metrics.finish_task(success=True)
-        m = metrics.current_metrics
-        print("\n" + "=" * 55)
-        print("  Metrics:")
-        print(f"    Duration : {m.duration_total:.1f}s")
-        print(f"    Steps    : {m.steps_success}/{m.steps_total}")
-        print(f"    Tokens   : {m.llm_tokens_input + m.llm_tokens_output}")
-        print(f"    Cost     : ¥{m.llm_cost_cny:.4f}")
-        print("=" * 55)
+        m = metrics.finish_task(success=True)
+        if m:
+            print("\n" + "=" * 55)
+            print("  Metrics:")
+            print(f"    Duration : {m.duration_total:.1f}s")
+            print(f"    Steps    : {m.steps_success}/{m.steps_total}")
+            print(f"    Tokens   : {m.llm_tokens_input + m.llm_tokens_output}")
+            print(f"    Cost     : ¥{m.llm_cost_cny:.4f}")
+            print("=" * 55)
 
     except Exception as e:
         print(f"\n[-] Error: {e}")
-        metrics.finish_task(success=False)
     finally:
         await executor.teardown()
 
@@ -263,7 +262,6 @@ async def run_wps(config, args):
 
     except Exception as e:
         print(f"\n[-] Error: {e}")
-        metrics.finish_task(success=False)
     finally:
         await executor.teardown()
 
@@ -321,7 +319,6 @@ async def run_wechat(config, args):
 
     except Exception as e:
         print(f"\n[-] Error: {e}")
-        metrics.finish_task(success=False)
     finally:
         await executor.teardown()
 
