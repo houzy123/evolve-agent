@@ -160,6 +160,17 @@ async def run_zhihu(config, args):
             print("\n[2/4] 写文章...")
             title = args.title or "AI发展现状与展望"
             content = args.content or ""
+
+            # 如果提供了 topic 但没有 content，用 LLM 生成文章
+            if args.topic and not content:
+                print(f"  [*] LLM 生成文章: topic='{args.topic}'")
+                generated_title, generated_content = await stage._generate_article_content(args.topic)
+                # 如果用户没有指定标题，使用 LLM 生成的标题
+                if not args.title:
+                    title = generated_title
+                content = generated_content
+                print(f"  [+] 生成完成: '{title}' ({len(content)} 字符)")
+
             article = await stage.write_article(
                 title=title,
                 content=content,
