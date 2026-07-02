@@ -199,16 +199,24 @@ class WeChatStage:
         """
         print("[*] 打开微信...")
 
+        # 先检查微信是否已在运行
+        import ctypes
+        wechat_hwnd = ctypes.windll.user32.FindWindowW(None, "微信")
+        if wechat_hwnd:
+            print("  [+] 微信已在运行，激活窗口")
+            ctypes.windll.user32.SetForegroundWindow(wechat_hwnd)
+            await self._wait(2, "等待窗口激活")
+            return True
+
         # 策略 1: 直接启动进程
         launched = False
         for wechat_path_template in self.WECHAT_PATHS:
-            # 展开环境变量（如 %USERNAME%）
             wechat_path = os.path.expandvars(wechat_path_template)
             if os.path.exists(wechat_path):
                 try:
                     subprocess.Popen([wechat_path], shell=True)  # noqa: S603
                     launched = True
-                    print(f"  [+] 通过进程启动: {wechat_path}")
+                    print(f"  [+] 启动微信: {wechat_path}")
                     break
                 except Exception as exc:
                     print(f"  [-] 启动失败: {exc}")
@@ -223,10 +231,6 @@ class WeChatStage:
 
         # 等待微信主界面加载
         await self._wait(5, "等待微信启动")
-
-        # 如果需要登录，停留更长时间等待扫码
-        # await self._wait(10, "等待扫码登录")
-
         return True
 
     async def search_official_account(self, name: str, account_type: str = "服务号") -> bool:
@@ -270,6 +274,10 @@ class WeChatStage:
 
         在搜索结果列表中找到匹配名称的公众号并点击进入详情页。
 
+        注意：
+            坐标基于 1920x1080 屏幕 + 微信默认窗口大小估算，
+            实际使用时可能需要根据你的屏幕校准。
+
         Args:
             name: 公众号名称，用于确认点击目标。
 
@@ -278,14 +286,9 @@ class WeChatStage:
         """
         print(f"[*] 选择服务号: {name}")
 
-        # TODO: 在搜索结果列表中定位并点击目标公众号
-        # 方式 1: 通过 OCR 识别文字位置后点击
-        # 方式 2: 通过固定坐标点击第一个结果
-        # 方式 3: 通过图像匹配定位公众号图标
-
-        # 以下为占位逻辑，实际使用时根据目标界面校准
-        # await self._click_coord(300, 200, f"点击 '{name}' 公众号")
-
+        # 按 Enter 或直接点击第一个搜索结果
+        # 微信搜索结果列表第一个结果约在 (400, 200) 位置
+        await self._click_coord(400, 200, f"点击 '{name}' 公众号")
         await self._wait(2, "等待详情页加载")
         return True
 
@@ -294,15 +297,17 @@ class WeChatStage:
 
         在公众号详情页中点击"关注"按钮。
 
+        注意：
+            "关注"按钮通常在公众号详情页右上方，
+            坐标基于 1920x1080 屏幕估算。
+
         Returns:
             bool: 是否成功。
         """
         print("[*] 关注公众号...")
 
-        # TODO: 点击"关注"按钮（坐标需根据实际界面校准）
-        # "关注"按钮通常位于公众号详情页右上方或中部
-        # await self._click_coord(500, 150, "点击'关注'按钮")
-
+        # "关注"按钮通常在公众号详情页右上角附近
+        await self._click_coord(750, 200, "点击'关注'按钮")
         await self._wait(2, "等待关注完成")
         print("  [+] 关注成功")
         return True
@@ -311,9 +316,14 @@ class WeChatStage:
         """发送私信。
 
         操作流程：
-        1. 点击"发消息"按钮进入聊天界面（或直接点击底部输入区域）。
-        2. 通过剪贴板粘贴消息内容（支持中文）。
-        3. 按 ``Enter`` 发送。
+        1. 点击"发消息"按钮进入聊天界面。
+        2. 点击底部输入框获得焦点。
+        3. 通过剪贴板粘贴消息内容（支持中文）。
+        4. 按 ``Enter`` 发送。
+
+        注意：
+            坐标基于 1920x1080 屏幕估算，
+            如果微信窗口位置不同可能需要调整。
 
         Args:
             message: 要发送的消息内容。
@@ -323,19 +333,19 @@ class WeChatStage:
         """
         print(f"[*] 发送私信: {message[:50]}{'...' if len(message) > 50 else ''}")
 
-        # 点击"发消息"进入聊天界面（如果不在聊天界面）
-        # await self._click_coord(400, 500, "点击'发消息'按钮")
-        # await self._wait(2, "等待聊天界面加载")
+        # 步骤1: 点击"发消息"进入聊天界面
+        await self._click_coord(500, 420, "点击'发消息'按钮")
+        await self._wait(2, "等待聊天界面加载")
 
-        # 点击输入框获得焦点
-        # await self._click_coord(300, 650, "点击输入框")
-        # await self._wait(0.5, "等待输入框获得焦点")
+        # 步骤2: 点击底部输入框获得焦点
+        await self._click_coord(500, 650, "点击输入框")
+        await self._wait(0.5, "等待输入框获得焦点")
 
-        # 通过剪贴板粘贴消息（支持中文）
+        # 步骤3: 通过剪贴板粘贴消息（支持中文）
         await self._input_clipboard(message, "输入消息内容")
         await self._wait(1, "等待粘贴完成")
 
-        # 发送消息（按回车）
+        # 步骤4: 发送消息（按回车）
         result = await self._hotkey("return", "发送消息")
         await self._wait(2, "等待发送完成")
 

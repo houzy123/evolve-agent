@@ -533,15 +533,23 @@ class DesktopExecutor(ActionExecutor):
 
         value = self._resolve_value(step, context)
 
-        action_handlers = {
+        # 同步 action handlers（PyAutoGUI 操作是同步的）
+        sync_handlers = {
             "click": lambda: self._desktop_click(step.target, step.selector),
             "input": lambda: self._desktop_input(value),
-            "hotkey": lambda: self._desktop_hotkey(step.target),
-            "wait": lambda: asyncio.sleep(int(value or "5")),
+            "hotkey": lambda: self._desktop_hotkey(step.selector),
             "screenshot": lambda: self._desktop_screenshot(value or "./desktop_screenshot.png"),
         }
 
-        handler = action_handlers.get(step.action)
+        # wait 是异步的（asyncio.sleep）
+        if step.action == "wait":
+            try:
+                await asyncio.sleep(int(value or "5"))
+                return ExecutionResult(success=True, message=f"Waited {value or 5}s")
+            except Exception as exc:
+                return ExecutionResult(success=False, message=f"Wait failed: {exc}")
+
+        handler = sync_handlers.get(step.action)
         if handler is None:
             return ExecutionResult(
                 success=False,
@@ -549,7 +557,8 @@ class DesktopExecutor(ActionExecutor):
             )
 
         try:
-            result = await handler()
+            # 同步调用，不 await
+            result = handler()
             return result if isinstance(result, ExecutionResult) else ExecutionResult(
                 success=True, message=f"Executed {step.action}"
             )
