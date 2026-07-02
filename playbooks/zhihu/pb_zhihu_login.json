@@ -1,0 +1,84 @@
+{
+  "id": "pb_zhihu_login",
+  "stage": "zhihu",
+  "task": "知乎登录",
+  "task_keywords": ["知乎", "登录", "扫码"],
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "target": "知乎首页",
+      "selector": "https://www.zhihu.com",
+      "value": "",
+      "timeout": 15,
+      "retry": 3,
+      "checkpoint": {
+        "verify_type": "url_contains",
+        "verify_value": "zhihu.com",
+        "recovery": {
+          "condition": "timeout",
+          "actions": [
+            {"action": "navigate", "target": "重试导航", "selector": "https://www.zhihu.com", "timeout": 20}
+          ]
+        }
+      }
+    },
+    {
+      "action": "click",
+      "target": "登录按钮",
+      "selector": "button:has-text('登录')",
+      "value": "",
+      "timeout": 10,
+      "retry": 3
+    },
+    {
+      "action": "wait",
+      "target": "二维码加载",
+      "selector": "canvas",
+      "value": "10",
+      "timeout": 15,
+      "retry": 3,
+      "checkpoint": {
+        "verify_type": "element_exists",
+        "verify_value": "canvas",
+        "recovery": {
+          "condition": "element_not_found",
+          "actions": [
+            {"action": "click", "target": "密码登录切换", "selector": "text=密码登录", "timeout": 5},
+            {"action": "click", "target": "切换回扫码", "selector": "text=扫码登录", "timeout": 5}
+          ]
+        }
+      }
+    },
+    {
+      "action": "wait",
+      "target": "用户扫码登录",
+      "selector": "[class*='Avatar']",
+      "value": "120",
+      "timeout": 130,
+      "retry": 1,
+      "checkpoint": {
+        "verify_type": "element_exists",
+        "verify_value": "[class*='Avatar']",
+        "recovery": {
+          "condition": "timeout",
+          "actions": [
+            {"action": "wait", "target": "再等等", "selector": "", "value": "30", "timeout": 35}
+          ]
+        }
+      }
+    }
+  ],
+  "context": {
+    "url_pattern": "zhihu.com",
+    "required_elements": ["[class*='Avatar']"],
+    "page_title_pattern": "知乎"
+  },
+  "success_markers": ["头像出现", "登录成功"],
+  "failure_patterns": ["二维码失效", "登录超时"],
+  "avg_duration": 35.0,
+  "success_rate": 0.95,
+  "execution_count": 0,
+  "created_at": "2025-07-02T00:00:00",
+  "updated_at": "2025-07-02T00:00:00"
+}

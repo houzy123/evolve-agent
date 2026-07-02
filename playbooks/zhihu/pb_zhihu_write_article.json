@@ -1,0 +1,71 @@
+{
+  "id": "pb_zhihu_write_article",
+  "stage": "zhihu",
+  "task": "知乎写文章",
+  "task_keywords": ["知乎", "写文章", "写作", "编辑"],
+  "version": 1,
+  "steps": [
+    {
+      "action": "navigate",
+      "target": "写文章页面",
+      "selector": "https://zhuanlan.zhihu.com/write",
+      "value": "",
+      "timeout": 20,
+      "retry": 3,
+      "checkpoint": {
+        "verify_type": "url_contains",
+        "verify_value": "zhuanlan.zhihu.com/write",
+        "recovery": {
+          "condition": "timeout",
+          "actions": [
+            {"action": "navigate", "target": "重试导航", "selector": "https://zhuanlan.zhihu.com/write", "timeout": 25}
+          ]
+        }
+      }
+    },
+    {
+      "action": "wait",
+      "target": "编辑器加载",
+      "selector": "textarea[placeholder*='标题']",
+      "value": "",
+      "timeout": 15,
+      "retry": 3
+    },
+    {
+      "action": "input",
+      "target": "标题输入框",
+      "selector": "textarea[placeholder*='标题']",
+      "value": "{{title}}",
+      "timeout": 10,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "正文编辑器",
+      "selector": "[contenteditable='true']",
+      "value": "",
+      "timeout": 10,
+      "retry": 3
+    },
+    {
+      "action": "input",
+      "target": "正文内容",
+      "selector": "[contenteditable='true']",
+      "value": "{{content}}",
+      "timeout": 15,
+      "retry": 3
+    }
+  ],
+  "context": {
+    "url_pattern": "zhuanlan.zhihu.com/write",
+    "required_elements": ["textarea[placeholder*='标题']", "[contenteditable='true']"],
+    "page_title_pattern": "写文章"
+  },
+  "success_markers": ["标题已输入", "正文已输入"],
+  "failure_patterns": ["编辑器未加载", "标题输入失败"],
+  "avg_duration": 15.0,
+  "success_rate": 0.9,
+  "execution_count": 0,
+  "created_at": "2025-07-02T00:00:00",
+  "updated_at": "2025-07-02T00:00:00"
+}
