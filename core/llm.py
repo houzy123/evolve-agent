@@ -108,6 +108,42 @@ class LLMClient:
             )
         return self._session
 
+    @property
+    def supports_vision(self) -> bool:
+        """当前模型是否支持视觉（图片输入）。"""
+        vision_models = [
+            "moonshot-v1-8k", "moonshot-v1-32k", "moonshot-v1-128k",
+            "gpt-4o", "gpt-4-vision", "gpt-4-turbo",
+            "claude-3", "gemini",
+        ]
+        return any(vm in self.model.lower() for vm in vision_models)
+
+    def _prepare_messages(self, messages) -> List[Dict[str, Any]]:
+        """准备消息列表，支持多模态格式。
+
+        - 字符串自动包装为消息列表
+        - content 为列表（多模态）时保持原样
+        - content 为字符串时保持原样
+        """
+        if isinstance(messages, str):
+            return [{"role": "user", "content": messages}]
+        return messages
+
+    def _serialize_payload(self, payload: Dict[str, Any]) -> str:
+        """序列化请求体，处理多模态消息中的非 JSON 可序列化类型。"""
+        import json
+
+        def convert(obj):
+            if isinstance(obj, dict):
+                return {k: convert(v) for k, v in obj.items()}
+            elif isinstance(obj, list):
+                return [convert(item) for item in obj]
+            elif isinstance(obj, bytes):
+                return obj.decode("utf-8", errors="replace")
+            return obj
+
+        return json.dumps(convert(payload), ensure_ascii=False)
+
     async def chat(
         self,
         messages,
@@ -115,15 +151,16 @@ class LLMClient:
         timeout: int = 60,
         **extra_params: Any,
     ) -> LLMResponse:
-        """异步调用 LLM 聊天接口。
+        """异步调用 LLM 聊天接口（支持多模态）。
 
         Args:
-            messages: OpenAI 格式的消息列表，例如
-                ``[{"role": "system", "content": "..."}, {"role": "user", "content": "..."}]``。
-                也支持直接传入字符串，会自动包装为 ``[{"role": "user", "content": ...}]``。
+            messages: OpenAI 格式的消息列表。支持：
+                - 字符串：自动包装为 ``[{"role": "user", "content": ...}]``
+                - 标准列表：``[{"role": "user", "content": "..."}]``
+                - 多模态列表：``[{"role": "user", "content": [{"type": "text", ...}, {"type": "image_url", ...}]}]``
             temperature: 采样温度，范围 0~2，默认 0.7。
             timeout: 单次请求超时（秒），默认 60。
-            **extra_params: 透传给 API 的额外参数，如 ``max_tokens``、``top_p`` 等。
+            **extra_params: 透传给 API 的额外参数。
 
         Returns:
             标准化的 ``LLMResponse`` 对象。
@@ -133,9 +170,7 @@ class LLMClient:
             aiohttp.ClientError: 当网络或 HTTP 异常时抛出。
             ValueError: 当 API 返回非预期格式时抛出。
         """
-        # 兼容字符串输入，自动包装为消息列表
-        if isinstance(messages, str):
-            messages = [{"role": "user", "content": messages}]
+        messages = self._prepare_messages(messages)
 
         session = await self._get_session()
         payload: Dict[str, Any] = {
@@ -152,8 +187,10 @@ class LLMClient:
         )
 
         try:
+            # 使用序列化后的 JSON 字符串发送，支持多模态消息
+            json_body = self._serialize_payload(payload)
             async with session.post(
-                url, json=payload, timeout=aiohttp.ClientTimeout(total=timeout)
+                url, data=json_body, timeout=aiohttp.ClientTimeout(total=timeout)
             ) as resp:
                 if resp.status != 200:
                     text = await resp.text()
