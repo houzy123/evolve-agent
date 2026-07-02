@@ -47,6 +47,7 @@ class Playbook:
     id: str
     stage: str
     task: str
+    version: int = 1
     task_keywords: List[str] = field(default_factory=list)
     steps: List[dict] = field(default_factory=list)
     success_markers: List[str] = field(default_factory=list)
@@ -56,6 +57,7 @@ class Playbook:
     execution_count: int = 0
     created_at: str = ""
     updated_at: str = ""
+    context: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         """将操作手册序列化为字典。"""
