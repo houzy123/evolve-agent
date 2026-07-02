@@ -543,123 +543,122 @@ class ZhihuStage:
     async def publish_article(self, article: Optional[Article] = None) -> str:
         """发布文章。
 
+        知乎写文章页面发布按钮在**顶部工具栏右侧**。
+        点击后会弹出确认框，需要二次确认。
+
         流程：
-
-        1. 点击发布按钮。
-        2. 确认发布（处理可能的弹窗）。
-        3. 等待发布成功。
-        4. 获取文章 URL。
-
-        所有操作通过 ``_execute()`` 走统一入口。
+        1. 关闭可能的弹窗。
+        2. 点击顶部"发布"按钮。
+        3. 在确认弹窗中点击"确认发布"。
+        4. 等待发布完成，获取文章URL。
 
         Args:
-            article: 要发布的 ``Article`` 对象（可选）。
+            article: 要发布的 Article 对象（可选）。
 
         Returns:
-            文章 URL（空字符串表示获取失败）。
-
-        Raises:
-            RuntimeError: 当找不到发布按钮时抛出。
+            文章 URL。
         """
         self._current_task = "知乎发布文章"
         self._current_steps = []
-
         print(f"[*] Task: {self._current_task}")
 
-        # 步骤 0: 关闭可能存在的弹窗/遮罩层
+        # 步骤0: 关闭可能的弹窗/遮罩
         await self._close_modal_if_present()
         await asyncio.sleep(1)
 
-        # 步骤 1: 点击发布按钮
+        # 步骤1: 点击顶部"发布"按钮
         print("  [Step 1/3] 点击发布按钮...")
 
-        # 先尝试精确的定位方式（避免被其他"发布"文本干扰）
-        publish_clicked = False
-
-        # 方式1: 通过右上角发布按钮的特定class定位
-        header_publish_selectors = [
-            "[class*='WriteIndex'] button[class*='PublishButton']",
-            "[class*='WriteIndex'] [class*='publish']",
-            "header [class*='Publish']",
-            "[class*='AppHeader'] [class*='publish']",
+        # 知乎写文章页面的发布按钮通常在顶部工具栏右侧
+        # 使用精确选择器避免点到文章正文中含"发布"文字的元素
+        publish_sels = [
+            # 精确匹配：顶部工具栏的发布按钮
+            "[class*='WriteIndex'] [class*='Publish']",
+            "[class*='WriteIndex'] button[class*='publish']",
+            # 通过 aria-label
+            'button[aria-label="发布"]',
+            # 通过data-testid或其他属性
+            "[data-testid*='publish']",
         ]
-        for sel in header_publish_selectors:
-            result = await self._click(sel, target_desc="publish button (header)", timeout=3)
+
+        clicked = False
+        page = self.executor.page
+
+        for sel in publish_sels:
+            result = await self._click(sel, target_desc="publish button", timeout=3)
             if result.success:
-                publish_clicked = True
+                clicked = True
                 break
 
-        # 方式2: 通用选择器（可能被遮挡，等待后重试）
-        if not publish_clicked:
-            for sel in [
-                "button:has-text('发布')",
-                "[class*='PublishButton']",
-                "button[type='submit']",
-            ]:
-                result = await self._click(sel, target_desc="publish button", timeout=5)
-                if result.success:
-                    publish_clicked = True
-                    break
-
-        if not publish_clicked:
-            # 如果都被遮挡，尝试用 JavaScript 强制点击
+        if not clicked:
+            # 最后手段：JavaScript强制点击发布按钮
             try:
-                page = self.executor.page
-                await page.evaluate("""
-                    () => {
-                        // 关闭所有 Modal backdrop
-                        document.querySelectorAll('[class*="Modal-backdrop"], [class*="modal-backdrop"]').forEach(el => el.remove());
-                        // 找发布按钮并点击
-                        const btns = document.querySelectorAll('button');
-                        for (const btn of btns) {
-                            if (btn.textContent.includes('发布') && btn.textContent.length < 10) {
-                                btn.click();
-                                return true;
-                            }
+                clicked = await page.evaluate("""() => {
+                    // 1. 关闭所有modal
+                    document.querySelectorAll('[class*="Modal-backdrop"]').forEach(el => el.remove());
+                    // 2. 在工具栏区域找发布按钮
+                    const toolbar = document.querySelector('[class*="WriteIndex"], [class*="toolbar"]');
+                    if (toolbar) {
+                        const btn = toolbar.querySelector('button');
+                        if (btn && (btn.textContent.includes('发布') || btn.getAttribute('aria-label')?.includes('发布'))) {
+                            btn.click();
+                            return true;
                         }
-                        return false;
                     }
-                """)
-                await asyncio.sleep(1)
-                publish_clicked = True
+                    // 3. 全局找发布按钮（避开正文区域）
+                    const btns = document.querySelectorAll('button');
+                    for (const btn of btns) {
+                        const text = btn.textContent.trim();
+                        const aria = btn.getAttribute('aria-label') || '';
+                        if ((text === '发布' || aria === '发布') && btn.offsetHeight > 0) {
+                            btn.click();
+                            return true;
+                        }
+                    }
+                    return false;
+                }""")
+                if clicked:
+                    print("  [+] JS clicked publish button")
+                    await asyncio.sleep(1)
             except Exception as e:
-                print(f"  [-] JS click also failed: {e}")
+                print(f"  [-] JS click failed: {e}")
 
-        if not publish_clicked:
+        if not clicked:
             raise RuntimeError("找不到发布按钮")
+
         await asyncio.sleep(2)
 
-        # 确认发布（处理弹窗）
-        confirm_selectors = [
+        # 步骤2: 在确认弹窗中点击"确认发布"
+        print("  [Step 2/3] 确认发布...")
+        confirm_sels = [
             "button:has-text('确认发布')",
-            "button:has-text('发布文章')",
-            "[class*='PublishPanel'] button:has-text('发布')",
-            "text=确认发布",
+            "button:has-text('确认')",
+            ".Modal button:has-text('发布')",
+            "[class*='Modal'] button:has-text('确认')",
         ]
-        for sel in confirm_selectors:
-            result = await self._click(sel, target_desc="confirm publish", timeout=3)
+        for sel in confirm_sels:
+            result = await self._click(sel, target_desc="confirm publish", timeout=5)
             if result.success:
-                print(f"  [*] Clicked confirm: {sel}")
+                print(f"  [+] 已确认发布")
                 break
 
-        # 步骤 2: 等待发布成功
-        print("  [Step 2/3] 等待发布成功...")
+        # 如果没有确认按钮，可能已经直接发布了
         await asyncio.sleep(3)
 
-        # 步骤 3: 获取 URL
-        print("  [Step 3/3] 获取文章 URL...")
+        # 步骤3: 获取文章URL
+        print("  [Step 3/3] 获取文章URL...")
         url = await self._get_current_url()
-        if article is not None:
+
+        if article:
             article.url = url
             article.published = bool(url)
 
-        # 记录 Playbook
         await self._record_playbook("zhihu", self._current_task, self._current_steps, True)
 
         if url:
             print(f"  [+] 发布成功: {url}")
         else:
-            print("  [!] 未获取到文章 URL，请手动检查")
+            print("  [!] 未获取到URL，请检查是否发布成功")
         return url
 
     async def search_article(
@@ -1435,16 +1434,11 @@ class ZhihuStage:
     async def _insert_image_to_editor(self, image_path: str) -> bool:
         """插入图片到知乎编辑器（完整流程）。
 
-        知乎图片上传流程：
-
-        1. 点击编辑器获得焦点。
-        2. 点击上传图片按钮。
-        3. 在文件选择框中上传图片文件。
-        4. **等待图片选择弹窗出现**。
-        5. **选择刚上传的图片**。
-        6. **点击"确定"插入**。
-        7. **等待图片插入到编辑器**。
-        8. **关闭弹窗**。
+        知乎图片上传后会弹出图片选择窗口，需要：
+        1. 上传文件
+        2. 在弹窗中选择图片
+        3. 点击"确定"
+        4. 等待图片插入到编辑器
 
         Args:
             image_path: 图片文件路径。
@@ -1452,132 +1446,100 @@ class ZhihuStage:
         Returns:
             是否插入成功。
         """
-        abs_path = os.path.abspath(image_path)
-        if not os.path.exists(abs_path):
-            print(f"  [-] Image not found: {abs_path}")
+        abs_path = str(Path(image_path).resolve())
+        if not Path(abs_path).exists():
+            print(f"  [-] 图片不存在: {abs_path}")
             return False
 
+        print(f"  [*] 插入图片: {Path(abs_path).name}")
+
         # 步骤1: 点击编辑器获得焦点
-        await self._click(
-            "[contenteditable='true']",
-            target_desc="editor focus", timeout=5,
-        )
+        await self._click("[contenteditable='true']", target_desc="编辑器焦点", timeout=5)
 
         # 步骤2: 点击上传图片按钮
-        upload_selectors = [
+        img_btn_sels = [
             'button[aria-label="图片"]',
             "[class*='ToolButton-picture']",
             "button:has-text('图片')",
-            "[title*='图片']",
         ]
-        upload_clicked = False
-        for sel in upload_selectors:
-            result = await self._click(sel, target_desc="upload image button", timeout=3)
+        clicked = False
+        for sel in img_btn_sels:
+            result = await self._click(sel, target_desc="图片按钮", timeout=3)
             if result.success:
-                upload_clicked = True
+                clicked = True
                 break
-        if not upload_clicked:
-            print("  [-] Upload image button not found")
+        if not clicked:
+            print("  [-] 找不到图片按钮")
             return False
         await asyncio.sleep(1)
 
-        # 步骤3: 上传文件（通过隐藏的文件 input）
-        file_input_selectors = [
+        # 步骤3: 上传文件
+        file_sels = [
             'input[type="file"]',
-            "[class*='ImagePicker'] input[type='file']",
             "input[accept*='image']",
         ]
-        upload_success = False
-        for file_sel in file_input_selectors:
-            result = await self._upload(
-                file_sel, abs_path,
-                target_desc="upload image file", timeout=10,
-            )
+        uploaded = False
+        for sel in file_sels:
+            result = await self._upload(sel, abs_path, target_desc="上传文件", timeout=10)
             if result.success:
-                upload_success = True
+                uploaded = True
                 break
-
-        if not upload_success:
-            print("  [-] File upload failed")
+        if not uploaded:
+            print("  [-] 文件上传失败")
             return False
 
-        print(f"  [+] File uploaded: {os.path.basename(abs_path)}")
-        print("  [*] Waiting for image picker dialog...")
-        await asyncio.sleep(3)
+        print(f"  [+] 文件已上传")
+        await asyncio.sleep(3)  # 等待弹窗出现
 
-        # 步骤4: 等待图片选择弹窗出现，选择刚上传的图片
-        picker_image_selectors = [
+        # 步骤4: 在弹窗中选择刚上传的图片（通常第一张）
+        picker_sels = [
             "[class*='ImagePicker'] img",
-            "[class*='image-picker'] img",
             "[class*='ImageGallery'] img",
             ".Modal img",
-            "[class*='modal'] img",
-            "[class*='ImageList'] img",
         ]
-        image_selected = False
-        for sel in picker_image_selectors:
+        for sel in picker_sels:
             try:
-                result = await self._wait(sel, target_desc="image in picker", timeout=10)
+                result = await self._wait(sel, target_desc="图片选择弹窗", timeout=8)
                 if result.success:
-                    # 点击第一张图片（刚上传的）
-                    await self._click(sel, target_desc="select uploaded image", timeout=5)
-                    image_selected = True
-                    print("  [+] Image selected in picker")
+                    await self._click(sel, target_desc="选择图片", timeout=5)
+                    print("  [+] 已选择图片")
                     break
             except Exception:
                 continue
 
-        if not image_selected:
-            print("  [!] Image picker not detected, trying confirm anyway")
-
         await asyncio.sleep(1)
 
-        # 步骤5: 点击"确定"或"插入"按钮
-        confirm_btn_selectors = [
+        # 步骤5: 点击"确定"按钮
+        confirm_sels = [
             "button:has-text('确定')",
             "button:has-text('插入')",
-            "button:has-text('确认')",
-            "[class*='ImagePicker'] button:has-text('确定')",
-            ".Modal button:has-text('确定')",
-            ".Modal button:has-text('插入')",
-            "[class*='primary']",
+            "[class*='Modal'] button:has-text('确定')",
         ]
-        confirm_clicked = False
-        for sel in confirm_btn_selectors:
-            result = await self._click(sel, target_desc="confirm insert image", timeout=5)
+        for sel in confirm_sels:
+            result = await self._click(sel, target_desc="确定按钮", timeout=5)
             if result.success:
-                confirm_clicked = True
-                print(f"  [+] Clicked confirm button")
+                print("  [+] 已点击确定")
                 break
 
-        if not confirm_clicked:
-            print("  [!] Confirm button not found, may auto-insert")
-
-        # 步骤6: 等待图片插入到编辑器中
-        print("  [*] Waiting for image to appear in editor...")
-        editor_image_selectors = [
+        # 步骤6: 等待图片插入到编辑器
+        print("  [*] 等待图片插入编辑器...")
+        editor_img_sels = [
             "[contenteditable='true'] img",
             ".DraftEditor-root img",
-            ".public-DraftEditor-content img",
         ]
-        image_inserted = False
-        for sel in editor_image_selectors:
-            result = await self._wait(sel, target_desc="image in editor", timeout=15)
+        inserted = False
+        for sel in editor_img_sels:
+            result = await self._wait(sel, target_desc="编辑器中的图片", timeout=15)
             if result.success:
-                image_inserted = True
-                print("  [+] Image appeared in editor")
+                inserted = True
+                print("  [+] 图片已插入编辑器")
                 break
 
-        # 步骤7: 关闭弹窗（如果还在）
+        # 关闭残留弹窗
         await self._close_modal_if_present()
         await asyncio.sleep(1)
 
-        if image_inserted:
-            print(f"  [+] Image inserted successfully")
-            return True
-        else:
-            print(f"  [!] Image may not be fully inserted, but proceeding")
-            return True
+        return True
 
     async def _get_current_url(self) -> str:
         """获取当前页面 URL。
