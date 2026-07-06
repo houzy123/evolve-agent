@@ -1,0 +1,93 @@
+{
+  "id": "pb_wechat_open",
+  "stage": "wechat",
+  "task": "微信打开",
+  "task_keywords": ["微信", "打开", "启动", "WeChat"],
+  "version": 1,
+  "steps": [
+    {
+      "action": "hotkey",
+      "target": "打开Windows搜索",
+      "selector": "win+s",
+      "value": "",
+      "timeout": 5,
+      "retry": 2,
+      "checkpoint": {
+        "verify_type": "text_present",
+        "verify_value": "搜索",
+        "recovery": {
+          "condition": "search_not_open",
+          "actions": [
+            {"action": "wait", "target": "等待", "value": "2", "timeout": 3},
+            {"action": "hotkey", "target": "重试Win+S", "selector": "win+s", "timeout": 5}
+          ]
+        }
+      }
+    },
+    {
+      "action": "input",
+      "target": "输入微信",
+      "selector": "搜索框",
+      "value": "微信",
+      "timeout": 5,
+      "retry": 2
+    },
+    {
+      "action": "wait",
+      "target": "等待搜索结果",
+      "selector": "",
+      "value": "2",
+      "timeout": 5,
+      "retry": 1
+    },
+    {
+      "action": "hotkey",
+      "target": "回车打开",
+      "selector": "enter",
+      "value": "",
+      "timeout": 10,
+      "retry": 2,
+      "checkpoint": {
+        "verify_type": "text_present",
+        "verify_value": "微信",
+        "recovery": {
+          "condition": "wechat_not_opened",
+          "actions": [
+            {"action": "wait", "target": "等待登录", "value": "5", "timeout": 8},
+            {"action": "screenshot", "target": "诊断截图", "value": "./output/wechat_open_debug.png", "timeout": 5}
+          ]
+        }
+      }
+    },
+    {
+      "action": "wait",
+      "target": "等待微信加载完成",
+      "selector": "",
+      "value": "3",
+      "timeout": 15,
+      "retry": 1,
+      "checkpoint": {
+        "verify_type": "element_exists",
+        "verify_value": "搜索",
+        "recovery": {
+          "condition": "not_fully_loaded",
+          "actions": [
+            {"action": "wait", "target": "继续等待", "value": "5", "timeout": 8}
+          ]
+        }
+      }
+    }
+  ],
+  "context": {
+    "window_title": "微信",
+    "required_elements": ["搜索", "聊天列表"],
+    "platform": "windows"
+  },
+  "success_markers": ["微信", "搜索", "通讯录"],
+  "failure_patterns": ["找不到应用", "登录失败", "网络错误"],
+  "avg_duration": 10.0,
+  "success_rate": 0.85,
+  "execution_count": 0,
+  "created_at": "2025-07-02T00:00:00",
+  "updated_at": "2025-07-02T00:00:00"
+}

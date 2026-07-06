@@ -51,6 +51,16 @@ class Config(BaseSettings):
     image_api_key: str = Field(default="", description="文生图API密钥")
     image_api_base: str = Field(default="https://open.bigmodel.cn/api/paas/v4", description="文生图API地址")
 
+    # Agent配置
+    agent_enabled: bool = Field(default=True, description="是否启用Agent增强")
+    agent_primary: str = Field(default="ui-tars", description="主Agent: ui-tars / opencode / hermes")
+    agent_fallback_llm: bool = Field(default=True, description="Agent不可用时是否降级到LLM")
+    uitars_mode: str = Field(default="http", description="UITars模式: sdk 或 http")
+    uitars_http_base_url: str = Field(default="http://localhost:8000/v1", description="UITars HTTP基础地址")
+    uitars_http_model: str = Field(default="ui-tars-1.5-7b", description="UITars HTTP模型")
+    uitars_sdk_model: str = Field(default="ui-tars-1.5-7b", description="UITars SDK模型")
+    uitars_api_key: str = Field(default="", description="UITars API密钥")
+
     # 输出配置
     output_dir: str = Field(default="./output", description="输出目录")
     screenshot_dir: str = Field(default="./output/screenshots", description="截图保存目录")

@@ -1,0 +1,142 @@
+{
+  "id": "pb_zhihu_知乎写文章-AI不是来抢你饭碗的，但你的_a1a3a26d_20260706163500",
+  "stage": "zhihu",
+  "task": "知乎写文章-AI不是来抢你饭碗的，但你的“思考方式”",
+  "version": 1,
+  "task_keywords": [
+    "不是",
+    "不是来",
+    "AI不是来抢你饭碗的",
+    "考方",
+    "I不是来",
+    "来抢你",
+    "AI",
+    "文章",
+    "知乎写文",
+    "抢你饭碗",
+    "是来抢你",
+    "但你",
+    "思考方式",
+    "知乎",
+    "来抢",
+    "AI不",
+    "知乎写",
+    "I不",
+    "思考方",
+    "方式",
+    "I不是",
+    "你的",
+    "乎写文章",
+    "写文章",
+    "写文",
+    "是来",
+    "AI不是",
+    "乎写",
+    "但你的",
+    "饭碗的",
+    "乎写文",
+    "是来抢",
+    "碗的",
+    "你饭",
+    "来抢你饭",
+    "不是来抢",
+    "你饭碗的",
+    "你饭碗",
+    "抢你饭",
+    "抢你",
+    "思考",
+    "饭碗",
+    "知乎写文章",
+    "考方式"
+  ],
+  "steps": [
+    {
+      "action": "navigate",
+      "target": "Navigate to https://zhuanlan.zhihu.com/write",
+      "selector": "https://zhuanlan.zhihu.com/write",
+      "value": "",
+      "timeout": 20,
+      "retry": 3
+    },
+    {
+      "action": "wait",
+      "target": "textarea[placeholder*='标题']",
+      "selector": "textarea[placeholder*='标题']",
+      "value": "",
+      "timeout": 2,
+      "retry": 3
+    },
+    {
+      "action": "input",
+      "target": "title input",
+      "selector": "textarea[placeholder*='标题']",
+      "value": "AI不是来抢你饭碗的，但你的“思考方式”可能正在被AI淘汰",
+      "timeout": 5,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "content editor",
+      "selector": "[contenteditable='true']",
+      "value": "",
+      "timeout": 5,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "编辑器焦点",
+      "selector": "[contenteditable='true']",
+      "value": "",
+      "timeout": 5,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "图片按钮",
+      "selector": "button[aria-label=\"图片\"]",
+      "value": "",
+      "timeout": 3,
+      "retry": 3
+    },
+    {
+      "action": "upload",
+      "target": "上传文件",
+      "selector": "input[type=\"file\"]",
+      "value": "E:\\fagogo\\project\\images\\cover_1783326837_7j3pl3.png",
+      "timeout": 10,
+      "retry": 3
+    },
+    {
+      "action": "wait",
+      "target": "编辑器中的图片",
+      "selector": "[contenteditable='true'] img",
+      "value": "",
+      "timeout": 10,
+      "retry": 3
+    },
+    {
+      "action": "wait",
+      "target": "编辑器中的图片",
+      "selector": ".DraftEditor-root img",
+      "value": "",
+      "timeout": 10,
+      "retry": 3
+    },
+    {
+      "action": "wait",
+      "target": "编辑器中的图片",
+      "selector": ".public-DraftEditor-content img",
+      "value": "",
+      "timeout": 10,
+      "retry": 3
+    }
+  ],
+  "success_markers": [],
+  "failure_patterns": [],
+  "avg_duration": 0.0,
+  "success_rate": 0.0,
+  "execution_count": 0,
+  "created_at": "2026-07-06T16:35:00",
+  "updated_at": "2026-07-06T16:35:00",
+  "context": {}
+}

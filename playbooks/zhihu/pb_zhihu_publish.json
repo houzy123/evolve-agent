@@ -2,62 +2,96 @@
   "id": "pb_zhihu_publish",
   "stage": "zhihu",
   "task": "知乎发布文章",
-  "task_keywords": ["知乎", "发布", "发表"],
   "version": 1,
+  "task_keywords": [
+    "知乎",
+    "发布",
+    "发表"
+  ],
   "steps": [
     {
       "action": "click",
-      "target": "发布按钮",
+      "target": "publish button",
       "selector": "[class*='WriteIndex'] [class*='Publish']",
       "value": "",
-      "timeout": 10,
-      "retry": 3,
-      "checkpoint": {
-        "verify_type": "element_exists",
-        "verify_value": "[class*='WriteIndex']",
-        "recovery": {
-          "condition": "element_not_found",
-          "actions": [
-            {"action": "click", "target": "通用发布按钮", "selector": "button:has-text('发布')", "timeout": 5}
-          ]
-        }
-      }
-    },
-    {
-      "action": "wait",
-      "target": "确认弹窗",
-      "selector": "button:has-text('确定')",
-      "value": "3",
-      "timeout": 8,
-      "retry": 2
-    },
-    {
-      "action": "click",
-      "target": "确认发布",
-      "selector": "button:has-text('确定')",
-      "value": "",
-      "timeout": 10,
+      "timeout": 3,
       "retry": 3
     },
     {
-      "action": "wait",
-      "target": "发布完成",
-      "selector": "text=发布成功",
-      "value": "5",
-      "timeout": 15,
-      "retry": 1
+      "action": "click",
+      "target": "publish button",
+      "selector": "[class*='WriteIndex'] button[class*='publish']",
+      "value": "",
+      "timeout": 3,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "publish button",
+      "selector": "button[aria-label=\"发布\"]",
+      "value": "",
+      "timeout": 3,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "publish button",
+      "selector": "[data-testid*='publish']",
+      "value": "",
+      "timeout": 3,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "confirm publish",
+      "selector": "[class*='PublishPanel'] button:has-text('发布')",
+      "value": "",
+      "timeout": 5,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "confirm publish",
+      "selector": "[class*='PublishPanel'] button[type='submit']",
+      "value": "",
+      "timeout": 5,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "confirm publish",
+      "selector": "button:has-text('确认发布')",
+      "value": "",
+      "timeout": 5,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "confirm publish",
+      "selector": "button:has-text('确定')",
+      "value": "",
+      "timeout": 5,
+      "retry": 3
     }
   ],
+  "success_markers": [
+    "发布成功",
+    "文章已发布"
+  ],
+  "failure_patterns": [
+    "发布按钮未找到",
+    "确认弹窗未出现"
+  ],
+  "avg_duration": 0.0,
+  "success_rate": 1.0,
+  "execution_count": 2,
+  "created_at": "2025-07-02T00:00:00",
+  "updated_at": "2026-07-06T17:16:51",
   "context": {
     "url_pattern": "zhuanlan.zhihu.com",
-    "required_elements": ["[class*='WriteIndex']"],
+    "required_elements": [
+      "[class*='WriteIndex']"
+    ],
     "page_title_pattern": "写文章"
-  },
-  "success_markers": ["发布成功", "文章已发布"],
-  "failure_patterns": ["发布按钮未找到", "确认弹窗未出现"],
-  "avg_duration": 10.0,
-  "success_rate": 0.85,
-  "execution_count": 0,
-  "created_at": "2025-07-02T00:00:00",
-  "updated_at": "2025-07-02T00:00:00"
+  }
 }

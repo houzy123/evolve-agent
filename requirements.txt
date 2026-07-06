@@ -24,6 +24,11 @@ pydantic-settings>=2.0.0
 loguru>=0.7.0
 python-dotenv>=1.0.0
 
+# Agent 工具（可选，增强视觉理解和自主决策）
+# UI-TARS-desktop: pip install ui-tars-sdk
+# 或: pip install ui-tars
+# OpenCode: pip install opencode
+
 # 开发依赖（可选）
 pytest>=7.4.0
 pytest-asyncio>=0.21.0

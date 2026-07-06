@@ -138,6 +138,16 @@ class TaskAnalyzer:
             "- 再次使用文本匹配: text='提交', xpath=//button[contains(text(),'提交')]\n"
             "- 如果无法确定，留空字符串，让视觉感知模块辅助定位\n\n"
             "value字段只在 action=input 或 action=upload 时填写。"
+
+            # 关键：知乎网站的具体选择器参考（必须填在selector字段！）
+            "知乎网站常用选择器（直接复制使用）：\n"
+            "- 写文章按钮: a[href*='zhuanlan.zhihu.com/write']\n"
+            "- 标题输入框: textarea[placeholder*='标题']\n"
+            "- 正文编辑器: [contenteditable='true']\n"
+            "- 发布按钮: button:has-text('发布')\n"
+            "- 确认按钮: button:has-text('确定')\n"
+            "- 用户头像: .AppHeader-profileAvatar\n"
+            "规则：selector字段必须填有效的CSS选择器，不能用描述文字。target字段可以填描述。\n"
         )
         logger.info("TaskAnalyzer initialized")
 

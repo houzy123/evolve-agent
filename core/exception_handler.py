@@ -32,6 +32,13 @@ from core.llm import LLMClient
 from core.verifier import Verifier
 from loguru import logger
 
+# Agent集成（可选依赖）
+try:
+    from core.agents.agent_manager import AgentManager
+    AGENT_AVAILABLE = True
+except ImportError:
+    AGENT_AVAILABLE = False
+
 
 @dataclass
 class RecoveryResult:
@@ -110,10 +117,12 @@ class ExceptionHandler:
         verifier: Optional[Verifier] = None,
         max_recovery_attempts: int = 3,
         screenshot_dir: str = "./output/exception_screenshots",
+        agent_manager=None,
     ):
         self.llm = llm_client
         self.executor = executor
         self.verifier = verifier
+        self.agent_manager = agent_manager
         self.max_attempts = max_recovery_attempts
         self.screenshot_dir = Path(screenshot_dir)
         self.screenshot_dir.mkdir(parents=True, exist_ok=True)
@@ -153,10 +162,27 @@ class ExceptionHandler:
         screenshot_path = await self._take_screenshot()
         print(f"      截图: {screenshot_path}")
 
+        # 读取截图bytes供Agent使用
+        screenshot_bytes = None
+        try:
+            with open(screenshot_path, "rb") as f:
+                screenshot_bytes = f.read()
+        except Exception:
+            pass
+
         # 步骤2: 构建上下文
         context = self._build_context(step, error, action_history, step_index)
 
-        # 步骤3: 尝试恢复（最多max_attempts次）
+        # 步骤3: 先尝试Agent分析（如果有Agent）
+        agent_result = None
+        if self.agent_manager and self.agent_manager.is_available():
+            print("      [*] 尝试Agent智能分析...")
+            history = action_history or []
+            agent_result = await self._analyze_with_agent(screenshot_bytes, error, history)
+            if agent_result:
+                print(f"      [+] Agent分析完成: {agent_result.get('cause', 'Unknown')}")
+
+        # 步骤4: 尝试恢复（最多max_attempts次）
         for attempt in range(1, self.max_attempts + 1):
             print(f"\n      [*] 恢复尝试 {attempt}/{self.max_attempts}")
 
@@ -171,6 +197,12 @@ class ExceptionHandler:
             strategy = llm_result.get("strategy", "")
             actions = llm_result.get("actions", [])
             analysis = llm_result.get("analysis", "")
+
+            # 合并Agent和LLM的分析结果（优先Agent的具体动作建议）
+            if agent_result and agent_result.get("recovery_actions"):
+                actions = agent_result["recovery_actions"]
+                strategy = agent_result.get("strategy", strategy)
+                analysis = f"[Agent+LLM] {agent_result.get('cause', '')}; {analysis}"
 
             print(f"      [分析] {analysis}")
             print(f"      [策略] {strategy}")
@@ -244,6 +276,29 @@ class ExceptionHandler:
             duration=duration,
             screenshot_path=screenshot_path,
         )
+
+    async def _analyze_with_agent(self, screenshot: bytes, error_info: str, history: list) -> Optional[Dict]:
+        """使用Agent分析错误
+
+        Args:
+            screenshot: 错误时的截图
+            error_info: 错误信息
+            history: 操作历史
+
+        Returns:
+            Agent分析结果，或None如果Agent不可用
+        """
+        if not self.agent_manager or not self.agent_manager.is_available():
+            return None
+
+        try:
+            result = await self.agent_manager.analyze_error(screenshot, error_info, history)
+            if result.get("status") in ["ok", "success"]:
+                return result
+        except Exception as e:
+            print(f"  [Agent分析] 失败: {e}")
+
+        return None
 
     async def _call_llm(
         self,

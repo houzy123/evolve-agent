@@ -116,12 +116,15 @@ class ZhihuStage:
         image_generator: Any = None,
         playbook_manager: Optional[PlaybookManager] = None,
         metrics_tracker: Optional[MetricsTracker] = None,
+        session_file: str = "",
     ) -> None:
         self.executor = executor
         self.llm = llm_client
         self.image_gen = image_generator
         self.playbook = playbook_manager
         self.metrics = metrics_tracker
+        # session 文件路径（与 BrowserExecutor 保持一致）
+        self.session_file = session_file or "playbooks/zhihu/session.json"
 
         # 当前任务执行的步骤列表（用于记录 Playbook）
         self._current_steps: List[Step] = []
@@ -358,16 +361,16 @@ class ZhihuStage:
         self,
         username: str = "",
         password: str = "",
-        session_file: str = "playbooks/zhihu/session.json",
+        session_file: str = "",
     ) -> bool:
         """登录知乎。
 
         流程：
 
-        1. 导航到登录页。
-        2. 等待二维码加载。
-        3. 等待用户扫码（循环检测登录状态，120 秒超时）。
-        4. 保存 session。
+        1. 优先检查当前是否已登录（BrowserExecutor 可能已通过 storage_state 自动恢复）。
+        2. 如果未登录，检查 session 文件并尝试恢复。
+        3. 如果 session 恢复失败，走扫码登录流程。
+        4. 登录成功后保存 session。
 
         如果提供了 ``username`` 和 ``password``，会先尝试密码登录，
         失败后再回退到扫码。
@@ -377,7 +380,7 @@ class ZhihuStage:
         Args:
             username: 用户名（预留，暂不支持自动输入）。
             password: 密码（预留，暂不支持自动输入）。
-            session_file: session 保存路径。
+            session_file: session 保存路径（默认使用 ``self.session_file``）。
 
         Returns:
             是否登录成功。
@@ -387,24 +390,43 @@ class ZhihuStage:
 
         print(f"[*] Task: {self._current_task}")
 
-        # ━━ Session 恢复检查 ━━
-        session_path = Path(session_file)
+        # 使用实例配置的 session_file（与 BrowserExecutor 保持一致）
+        sf = session_file or self.session_file
+        session_path = Path(sf)
+        print(f"  [*] Session file path: {session_path.resolve()}")
+
+        # ━━ Step 0: 检查当前页面是否已登录 ━━
+        # BrowserExecutor 可能已通过 storage_state 自动恢复登录态
+        print(f"  [Step 0/4] 检查当前登录状态...")
+        try:
+            current_url = await self._get_current_url()
+            print(f"      当前URL: {current_url[:60] if current_url else 'empty'}...")
+            # 无论当前在什么页面，直接检测登录标志
+            already_logged_in = await self._is_logged_in()
+            if already_logged_in:
+                print("  [+] Already logged in (storage_state auto-restored)")
+                await self._record_playbook("zhihu", self._current_task, self._current_steps, True)
+                return True
+        except Exception as e:
+            print(f"      登录状态检查异常: {e}")
+
+        # ━━ Step 1: Session 文件恢复尝试 ━━
         if session_path.exists():
-            print(f"  [*] Found session file: {session_path}")
-            # 先导航到首页检测登录状态（不是登录页）
+            print(f"  [*] Found session file: {session_path.resolve()}")
+            # 导航到首页检测登录状态
             result = await self._navigate(self.BASE_URL, timeout=15)
             if result.success:
                 await asyncio.sleep(2)
                 login_check = await self._is_logged_in()
                 if login_check:
-                    print("  [+] Session restored, already logged in")
+                    print("  [+] Session restored from file, already logged in")
                     await self._record_playbook("zhihu", self._current_task, self._current_steps, True)
                     return True
                 else:
-                    print("  [*] Session expired, need login")
+                    print("  [*] Session file exists but expired, need re-login")
             # 未登录，继续下面的登录流程
         else:
-            print(f"  [*] No session file, will login")
+            print(f"  [*] No session file found at: {session_path.resolve()}")
 
         # 步骤 1: 导航到登录页
         print("  [Step 1/4] 打开登录页面...")
@@ -455,7 +477,7 @@ class ZhihuStage:
 
         # 步骤 4: 保存 session
         print("  [Step 4/4] 保存登录状态...")
-        await self._save_session(session_file)
+        await self._save_session(sf)
 
         # 记录 Playbook
         await self._record_playbook("zhihu", self._current_task, self._current_steps, True)
@@ -1148,22 +1170,64 @@ class ZhihuStage:
     async def _is_logged_in(self) -> bool:
         """检测当前是否已登录知乎。
 
-        通过检测页面上的头像元素判断登录状态。
-        只做一次检测，不循环等待。
+        多策略检测：
+        1. 先通过 URL 判断（登录后 URL 通常不是 signin 页面）。
+        2. 检测页面上的头像/个人中心元素。
+        3. 检测「创作中心」或「我的」等登录后特有的元素。
 
         Returns:
             是否已登录。
         """
-        check_selectors = [
-            "img[alt*='头像']",
-            ".AppHeader-profile img",
-            "[class*='Avatar']",
-            "text=创作中心",
-        ]
-        for sel in check_selectors:
-            result = await self._wait(sel, timeout=2)
-            if result.success:
-                return True
+        try:
+            # 策略1: URL 检查
+            if hasattr(self.executor, 'page') and self.executor.page:
+                url = self.executor.page.url
+                if url and "signin" not in url and "login" not in url:
+                    # 如果在非登录页面检测到了登录标志，直接返回 True
+                    pass  # 继续检查元素
+
+            # 策略2: 登录标志元素检测
+            check_selectors = [
+                "img[alt*='头像']",
+                ".AppHeader-profile img",
+                ".AppHeader-profileEntry",
+                "[class*='Avatar']",
+                "a[href*='people'] img",
+                "text=创作中心",
+                "text=我的",
+                "[class*='UserAvatar']",
+                "button[aria-label*='个人中心']",
+            ]
+            for sel in check_selectors:
+                try:
+                    if hasattr(self.executor, 'page') and self.executor.page:
+                        locator = self.executor.page.locator(sel).first
+                        if await locator.count() > 0:
+                            visible = await locator.is_visible(timeout=1500)
+                            if visible:
+                                return True
+                except Exception:
+                    continue
+
+            # 策略3: 检测页面内容中是否包含登录后的特征文本
+            try:
+                if hasattr(self.executor, 'page') and self.executor.page:
+                    content = await self.executor.page.content()
+                    login_indicators = [
+                        '"isLogin":true',
+                        '"isLoggedIn":true',
+                        'data-zop-username',
+                        'class="AppHeader-profile"',
+                    ]
+                    for indicator in login_indicators:
+                        if indicator in content:
+                            return True
+            except Exception:
+                pass
+
+        except Exception as e:
+            print(f"      [!] _is_logged_in check error: {e}")
+
         return False
 
     async def _wait_for_login(self, timeout: int = 120) -> bool:

@@ -32,6 +32,13 @@ from core.task_analyzer import Step, TaskAnalyzer
 from core.verifier import Verifier, VerifyType
 from loguru import logger
 
+# Agent集成（可选依赖）
+try:
+    from core.agents.agent_manager import AgentManager
+    AGENT_AVAILABLE = True
+except ImportError:
+    AGENT_AVAILABLE = False
+
 
 class ExecutionMode(Enum):
     """执行模式"""
@@ -73,6 +80,7 @@ class SmartDispatcher:
         checkpoint_threshold: float = 0.5,
         enable_verification: bool = True,
         enable_exception_handling: bool = True,
+        agent_manager=None,
     ):
         self.executor = executor
         self.llm = llm_client
@@ -80,6 +88,8 @@ class SmartDispatcher:
         self.metrics = metrics_tracker
         self.turbo_threshold = turbo_threshold
         self.checkpoint_threshold = checkpoint_threshold
+        self.agent_manager = agent_manager  # Agent管理器（可选）
+        self._step_count = 0  # 当前执行步数
         self.task_analyzer = TaskAnalyzer(llm_client)
 
         # 新增：验证器和异常处理器
@@ -211,6 +221,14 @@ class SmartDispatcher:
                 checkpoint = step_dict.get("checkpoint")
                 if checkpoint and self.verifier:
                     await self._run_checkpoint_verification(step_dict, i+1)
+
+                # Agent感知检查：每隔3步检查一次状态
+                if i > 0 and i % 3 == 0:
+                    status_ok = await self._agent_perceive_and_adjust(i)
+                    if not status_ok:
+                        print("  [Agent] 建议切换至Checkpoint模式验证")
+                        # 切换到Checkpoint模式验证剩余步骤
+                        return await self._execute_checkpoint(playbook, variables, start_index=i)
             else:
                 print(f"  [!] 步骤失败: {result.message}")
 
@@ -255,7 +273,7 @@ class SmartDispatcher:
             'llm_calls': 0,  # 零LLM调用！
         })()
 
-    async def _execute_checkpoint(self, playbook: Playbook, variables: Dict[str, str]) -> Any:
+    async def _execute_checkpoint(self, playbook: Playbook, variables: Dict[str, str], start_index: int = 0) -> Any:
         """Mode B: Checkpoint Validate — 检查点验证。
 
         在关键步骤进行验证，其他步骤直接执行。
@@ -263,17 +281,21 @@ class SmartDispatcher:
         Args:
             playbook: 操作手册
             variables: 变量替换
+            start_index: 起始步骤索引（从Agent切换时使用）
 
         Returns:
             执行结果
         """
-        print("\n[Mode B: Checkpoint Validate — 检查点验证模式]")
+        if start_index > 0:
+            print(f"\n[Mode B: Checkpoint Validate — 从步骤{start_index}开始验证]")
+        else:
+            print("\n[Mode B: Checkpoint Validate — 检查点验证模式]")
 
         steps = playbook.steps
         success_count = 0
         llm_calls = 0
 
-        for i, step_dict in enumerate(steps):
+        for i, step_dict in enumerate(steps[start_index:], start=start_index):
             selector = self._replace_vars(step_dict.get("selector", ""), variables)
             value = self._replace_vars(step_dict.get("value", ""), variables)
 
@@ -441,43 +463,18 @@ class SmartDispatcher:
             print(f"      [✗] 验证失败: {result.actual[:100]}")
 
     async def _execute_recovery_actions(self, actions: List[Dict], variables: Dict) -> bool:
-        """执行恢复操作序列"""
+        """执行恢复操作序列。
+
+        Args:
+            actions: 恢复动作列表，每个动作是 dict 格式。
+            variables: 变量替换映射。
+
+        Returns:
+            是否全部恢复成功。
+        """
         if not actions:
             return False
 
-        for action in actions:
-            selector = self._replace_vars(action.get("selector", ""), variables)
-            value = self._replace_vars(action.get("value", ""), variables)
-
-            step = Step(
-                action=action.get("action", "wait"),
-                target=action.get("target", "recovery"),
-                selector=selector,
-                value=value,
-                timeout=action.get("timeout", 5),
-            )
-
-            try:
-                result = await self.executor.execute(step, Context())
-                if not result.success:
-                    return False
-                await asyncio.sleep(0.5)
-            except Exception:
-                return False
-
-        return True
-
-    async def _execute_recovery(self, checkpoint: Dict, variables: Dict) -> bool:
-        """执行恢复策略（兼容旧方法）"""
-        recovery = checkpoint.get("recovery")
-        if not recovery:
-            return False
-        actions = recovery.get("actions", []) if isinstance(recovery, dict) else []
-        return await self._execute_recovery_actions(actions, variables)
-
-    async def _execute_recovery_actions(self, recovery: Dict, variables: Dict) -> bool:
-        """执行恢复动作序列。"""
-        actions = recovery.get("actions", [])
         print(f"  [*] 执行恢复策略 ({len(actions)} 个动作)")
 
         for action in actions:
@@ -488,14 +485,77 @@ class SmartDispatcher:
                 value=self._replace_vars(action.get("value", ""), variables),
                 timeout=action.get("timeout", 5),
             )
-            result = await self.executor.execute(step, Context())
-            if not result.success:
-                print(f"  [-] 恢复动作失败: {step.target}")
+
+            try:
+                result = await self.executor.execute(step, Context())
+                if not result.success:
+                    print(f"  [-] 恢复动作失败: {step.target}")
+                    return False
+                await asyncio.sleep(0.5)
+            except Exception as e:
+                print(f"  [-] 恢复动作异常: {e}")
                 return False
-            await asyncio.sleep(0.5)
 
         print(f"  [+] 恢复成功")
         return True
+
+    async def _execute_recovery(self, checkpoint: Dict, variables: Dict) -> bool:
+        """执行恢复策略（兼容旧方法）。"""
+        recovery = checkpoint.get("recovery")
+        if not recovery:
+            return False
+        actions = recovery.get("actions", []) if isinstance(recovery, dict) else []
+        return await self._execute_recovery_actions(actions, variables)
+
+    async def _capture_screenshot(self) -> Optional[bytes]:
+        """捕获当前屏幕截图"""
+        try:
+            if hasattr(self.executor, 'page') and self.executor.page:
+                return await self.executor.page.screenshot()
+        except Exception:
+            pass
+        return None
+
+    async def _agent_perceive_and_adjust(self, step_index: int) -> bool:
+        """Agent感知当前状态，预判问题
+
+        每隔3步调用Agent感知屏幕，如果Agent检测到异常，
+        切换到Checkpoint模式进行验证。
+
+        Returns:
+            True: 状态正常，继续Turbo
+            False: 检测到异常，建议切换模式
+        """
+        if not self.agent_manager or not self.agent_manager.is_available():
+            return True  # Agent不可用，继续Turbo
+
+        if step_index % 3 != 0:  # 每3步检查一次
+            return True
+
+        try:
+            # 截图当前状态
+            screenshot = await self._capture_screenshot()
+            if not screenshot:
+                return True
+
+            # Agent感知
+            result = await self.agent_manager.perceive(
+                screenshot,
+                f"执行Playbook步骤 {step_index}，检查页面状态是否正常"
+            )
+
+            if result.get("status") == "ok":
+                description = result.get("description", "")
+                # 如果Agent检测到弹窗、错误提示等，建议切换模式
+                alert_keywords = ["弹窗", "错误", "提示", "警告", "alert", "error", "popup"]
+                if any(kw in description.lower() for kw in alert_keywords):
+                    print(f"  [Agent] 检测到异常: {description[:60]}")
+                    return False
+
+            return True
+        except Exception as e:
+            print(f"  [Agent] 感知失败: {e}")
+            return True  # 感知失败不阻断执行
 
     def _replace_vars(self, text: str, variables: Dict[str, str]) -> str:
         """替换变量占位符。"""

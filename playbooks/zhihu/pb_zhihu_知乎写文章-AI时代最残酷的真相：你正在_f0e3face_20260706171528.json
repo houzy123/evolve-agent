@@ -1,0 +1,140 @@
+{
+  "id": "pb_zhihu_知乎写文章-AI时代最残酷的真相：你正在_f0e3face_20260706171528",
+  "stage": "zhihu",
+  "task": "知乎写文章-AI时代最残酷的真相：你正在被“驯化”为",
+  "version": 1,
+  "task_keywords": [
+    "I时代最",
+    "残酷的真",
+    "酷的真相",
+    "你正",
+    "代最残",
+    "代最残酷",
+    "在被",
+    "写文章",
+    "真相",
+    "知乎写文",
+    "乎写文章",
+    "的真",
+    "正在",
+    "残酷的",
+    "时代最残",
+    "正在被",
+    "时代",
+    "乎写",
+    "写文",
+    "你正在",
+    "知乎写文章",
+    "文章",
+    "I时代",
+    "I时",
+    "你正在被",
+    "驯化",
+    "知乎写",
+    "时代最",
+    "残酷",
+    "酷的真",
+    "的真相",
+    "最残",
+    "知乎",
+    "最残酷的",
+    "AI",
+    "AI时",
+    "乎写文",
+    "AI时代最残酷的真相",
+    "AI时代",
+    "最残酷",
+    "酷的",
+    "代最"
+  ],
+  "steps": [
+    {
+      "action": "navigate",
+      "target": "Navigate to https://zhuanlan.zhihu.com/write",
+      "selector": "https://zhuanlan.zhihu.com/write",
+      "value": "",
+      "timeout": 20,
+      "retry": 3
+    },
+    {
+      "action": "wait",
+      "target": "textarea[placeholder*='标题']",
+      "selector": "textarea[placeholder*='标题']",
+      "value": "",
+      "timeout": 2,
+      "retry": 3
+    },
+    {
+      "action": "input",
+      "target": "title input",
+      "selector": "textarea[placeholder*='标题']",
+      "value": "AI时代最残酷的真相：你正在被“驯化”为工具",
+      "timeout": 5,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "content editor",
+      "selector": "[contenteditable='true']",
+      "value": "",
+      "timeout": 5,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "编辑器焦点",
+      "selector": "[contenteditable='true']",
+      "value": "",
+      "timeout": 5,
+      "retry": 3
+    },
+    {
+      "action": "click",
+      "target": "图片按钮",
+      "selector": "button[aria-label=\"图片\"]",
+      "value": "",
+      "timeout": 3,
+      "retry": 3
+    },
+    {
+      "action": "upload",
+      "target": "上传文件",
+      "selector": "input[type=\"file\"]",
+      "value": "E:\\fagogo\\project\\images\\cover_1783329270_wy9sp8.png",
+      "timeout": 10,
+      "retry": 3
+    },
+    {
+      "action": "wait",
+      "target": "编辑器中的图片",
+      "selector": "[contenteditable='true'] img",
+      "value": "",
+      "timeout": 10,
+      "retry": 3
+    },
+    {
+      "action": "wait",
+      "target": "编辑器中的图片",
+      "selector": ".DraftEditor-root img",
+      "value": "",
+      "timeout": 10,
+      "retry": 3
+    },
+    {
+      "action": "wait",
+      "target": "编辑器中的图片",
+      "selector": ".public-DraftEditor-content img",
+      "value": "",
+      "timeout": 10,
+      "retry": 3
+    }
+  ],
+  "success_markers": [],
+  "failure_patterns": [],
+  "avg_duration": 0.0,
+  "success_rate": 0.0,
+  "execution_count": 0,
+  "created_at": "2026-07-06T17:15:28",
+  "updated_at": "2026-07-06T17:15:28",
+  "context": {}
+}

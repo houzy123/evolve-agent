@@ -26,6 +26,13 @@ from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
+# Agent集成（可选依赖）
+try:
+    from core.agents.agent_manager import AgentManager
+    AGENT_AVAILABLE = True
+except ImportError:
+    AGENT_AVAILABLE = False
+
 
 class VerifyType(Enum):
     """验证类型"""
@@ -69,11 +76,13 @@ class Verifier:
         executor: Any,
         ocr_enabled: bool = True,
         screenshot_dir: str = "./output/verify_screenshots",
+        agent_manager=None,
     ):
         self.executor = executor
         self.ocr_enabled = ocr_enabled
         self.screenshot_dir = Path(screenshot_dir)
         self.screenshot_dir.mkdir(parents=True, exist_ok=True)
+        self.agent_manager = agent_manager
         self._ocr: Any = None
         self._verify_count = 0
         self._verify_pass = 0
@@ -142,6 +151,28 @@ class Verifier:
 
         try:
             result = await handler(expected, selector, region, take_screenshot, verify_id)
+
+            # 如果传统验证失败，尝试Agent视觉验证
+            if not result.success and self.agent_manager and self.agent_manager.is_available():
+                print("  [Verifier] 传统验证失败，尝试Agent视觉验证...")
+                screenshot = None
+                try:
+                    screenshot = await self.executor.page.screenshot()
+                except Exception:
+                    pass
+                agent_result = await self.verify_with_agent(
+                    verify_type.value.upper(), expected, screenshot
+                )
+                if agent_result:
+                    print("  [Verifier] Agent验证通过")
+                    self._verify_pass += 1
+                    return VerifyResult(
+                        success=True,
+                        verify_type=verify_type.value,
+                        expected=expected,
+                        actual="Agent视觉验证通过",
+                    )
+
             if result.success:
                 self._verify_pass += 1
             return result
@@ -400,6 +431,53 @@ class Verifier:
         except Exception as e:
             logger.error(f"OCR识别失败: {e}")
             return ""
+
+    async def verify_with_agent(self, verify_type: str, verify_value: str, screenshot: bytes = None) -> bool:
+        """使用Agent进行视觉验证
+
+        当传统验证方法失败时，调用Agent进行视觉理解验证。
+        Agent可以识别弹窗、错误提示、页面状态等。
+
+        Args:
+            verify_type: 验证类型
+            verify_value: 验证值
+            screenshot: 屏幕截图（如不提供则自动截图）
+
+        Returns:
+            验证结果
+        """
+        if not self.agent_manager or not self.agent_manager.is_available():
+            return False  # Agent不可用
+
+        try:
+            if screenshot is None:
+                screenshot = await self.executor.page.screenshot()
+
+            context = f"验证: {verify_type}={verify_value}"
+            result = await self.agent_manager.perceive(screenshot, context)
+
+            if result.get("status") == "ok":
+                description = result.get("description", "")
+                elements = result.get("elements", [])
+
+                # 根据验证类型检查
+                if verify_type == "TEXT_PRESENT":
+                    return verify_value in description
+                elif verify_type == "TEXT_ABSENT":
+                    return verify_value not in description
+                elif verify_type == "MODAL_ABSENT":
+                    has_modal = any(
+                        e.get("type") in ["modal", "popup", "dialog"]
+                        for e in elements
+                    )
+                    return not has_modal
+                elif verify_type == "ELEMENT_EXISTS":
+                    return any(verify_value in str(e) for e in elements)
+
+            return False
+        except Exception as e:
+            print(f"  [Agent验证] 失败: {e}")
+            return False
 
     @property
     def stats(self) -> Dict[str, Any]:

@@ -256,12 +256,17 @@ class BrowserExecutor(ActionExecutor):
         # 变量替换
         value = self._resolve_value(step, context)
 
+                # 修复：所有action都加target回退
+        navigate_url = value or step.selector or step.target
+        click_selector = step.selector or step.target  # 用target作为回退
+        wait_condition = step.selector or step.target
+        
         action_handlers = {
-            "navigate": lambda: self._execute_navigate(value or step.selector, step.timeout),
-            "click": lambda: self._execute_click(step.selector, step.timeout),
+            "navigate": lambda: self._execute_navigate(navigate_url, step.timeout),
+            "click": lambda: self._execute_click(click_selector, step.timeout),
             "input": lambda: self._execute_input(step.selector, value, step.timeout),
             "scroll": lambda: self._execute_scroll(step.selector, step.target, 500),
-            "wait": lambda: self._execute_wait(step.selector or step.target, step.timeout),
+            "wait": lambda: self._execute_wait(wait_condition, step.timeout),
             "hotkey": lambda: self._execute_hotkey(step.target.split("+") if step.target else []),
             "screenshot": lambda: self._execute_screenshot(value or "./screenshot.png"),
             "upload": lambda: self._execute_upload(step.selector, value),
@@ -296,47 +301,41 @@ class BrowserExecutor(ActionExecutor):
             )
 
     async def _execute_navigate(self, url: str, timeout: int) -> ExecutionResult:
-        """导航到指定 URL。
-
-        Args:
-            url: 目标 URL。
-            timeout: 导航超时（秒）。
-
-        Returns:
-            ``ExecutionResult``。
-        """
+        """导航到指定 URL。"""
+        if not url:
+            return ExecutionResult(success=False, message="Navigate failed: URL is empty")
+        
         if not url.startswith(("http://", "https://")):
             url = "https://" + url
+        
         await self.page.goto(url, timeout=timeout * 1000, wait_until="networkidle")
         return ExecutionResult(success=True, message=f"Navigated to {url}")
 
     async def _execute_click(self, selector: str, timeout: int) -> ExecutionResult:
-        """点击指定元素。
-
-        使用 Playwright ``locator.click()`` 点击。对于包含中文的选择器，
-        优先使用 Playwright 的文本匹配方式。
-
-        Args:
-            selector: CSS 选择器或 Playwright 支持的定位方式。
-            timeout: 超时（秒）。
-
-        Returns:
-            ``ExecutionResult``。
-        """
-        # 对于 :has-text() 格式的选择器，直接用 Playwright locator
-        # 如果失败，尝试 get_by_text 作为回退
+        """点击指定元素。支持CSS选择器、文本匹配、role匹配。"""
+        if not selector:
+            return ExecutionResult(success=False, message="Click failed: selector is empty")
+        
+        # 判断是否是有效CSS选择器
+        is_css = any(c in selector for c in "#.[='") or selector.startswith(("div", "span", "button", "a[", "[class", "[data", "text=", "xpath="))
+        
         try:
-            await self.page.locator(selector).first.click(timeout=timeout * 1000)
-        except Exception:
-            # 回退：尝试通过文本内容查找并点击
-            # 从 :has-text('xxx') 中提取文本
-            import re
-            text_match = re.search(r":has-text\(['\"](.+?)['\"]\)", selector)
-            if text_match:
-                text = text_match.group(1)
-                await self.page.get_by_text(text).first.click(timeout=timeout * 1000)
+            if is_css:
+                # CSS选择器路径
+                await self.page.locator(selector).first.click(timeout=timeout * 1000)
             else:
-                raise
+                # 文本/描述路径：先get_by_text，再get_by_role
+                try:
+                    await self.page.get_by_text(selector, exact=False).first.click(timeout=timeout * 1000)
+                except Exception:
+                    await self.page.get_by_role("button", name=selector).first.click(timeout=timeout * 1000)
+        except Exception as exc:
+            # 最终回退：尝试通用文本匹配
+            try:
+                await self.page.locator(f"text={selector}").first.click(timeout=5000)
+            except Exception:
+                raise exc
+        
         return ExecutionResult(success=True, message=f"Clicked: {selector}")
 
     async def _execute_input(self, selector: str, value: str, timeout: int) -> ExecutionResult:
